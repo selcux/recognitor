@@ -361,6 +361,76 @@ fn namespace_write_keeps_a_symlink() {
 }
 
 #[test]
+fn namespace_remove_strips_every_candidate_without_a_vault() {
+    let s = Scratch::new(&[]);
+    let first = recognitor::namespace_block::render_block("backend", b"one\n");
+    let second = recognitor::namespace_block::render_block("other", b"two\n");
+    s.project_file("AGENTS.override.md", "override\n");
+    fs::write(
+        s.project.join("AGENTS.override.md"),
+        [b"override\n".as_slice(), &first].concat(),
+    )
+    .unwrap();
+    fs::write(s.project.join("AGENTS.md"), [b"shared\n".as_slice(), &second].concat()).unwrap();
+    s.write_config("[namespace.agents]\nfiles = [\"AGENTS.override.md\", \"AGENTS.md\"]\n");
+
+    let out = s.run_without_vault(&["namespace", "remove"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(
+        stdout(&out),
+        format!(
+            "Removed:\nbackend: {}\nother: {}\n",
+            s.project.join("AGENTS.override.md").display(),
+            s.project.join("AGENTS.md").display()
+        )
+    );
+    assert_eq!(stderr(&out), "");
+    assert_eq!(fs::read(s.project.join("AGENTS.override.md")).unwrap(), b"override\n");
+    assert_eq!(fs::read(s.project.join("AGENTS.md")).unwrap(), b"shared\n");
+
+    let out = s.run_without_vault(&["namespace", "remove"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(stdout(&out), "");
+}
+
+#[test]
+fn namespace_remove_checks_every_file_before_editing_any() {
+    let s = Scratch::new(&[]);
+    let good = [
+        b"good\n".as_slice(),
+        &recognitor::namespace_block::render_block("backend", b"one\n"),
+    ]
+    .concat();
+    s.project_file("GOOD.md", "");
+    fs::write(s.project.join("GOOD.md"), &good).unwrap();
+    s.project_file("BROKEN.md", "<!-- recognitor namespace end -->\n");
+    s.write_config(
+        "[namespace.good]\nfiles = [\"GOOD.md\"]\n\
+         [namespace.broken]\nfiles = [\"BROKEN.md\"]\n",
+    );
+
+    let out = s.run_without_vault(&["namespace", "remove"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert_eq!(stdout(&out), "");
+    assert!(stderr(&out).contains("misconfigured"), "{}", stderr(&out));
+    assert_eq!(fs::read(s.project.join("GOOD.md")).unwrap(), good);
+}
+
+#[test]
+fn namespace_remove_without_a_candidate_fails_before_the_vault() {
+    let s = Scratch::new(&[]);
+    s.write_config("[namespace.agents]\nfiles = [\"AGENTS.md\"]\n");
+
+    let out = s.run_without_vault(&["namespace", "remove"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("no project instruction file found"),
+        "{}",
+        stderr(&out)
+    );
+}
+
+#[test]
 fn namespace_needs_exactly_one_argument() {
     let s = Scratch::new(&[("backend/index.md", "# Backend\n")]);
 
@@ -368,6 +438,7 @@ fn namespace_needs_exactly_one_argument() {
         (&["namespace"][..], "namespace needs a namespace"),
         (&["namespace", "write"], "namespace write needs a namespace"),
         (&["namespace", "backend", "extra"], "unexpected argument: extra"),
+        (&["namespace", "remove", "extra"], "unexpected argument: extra"),
     ] {
         let out = s.run(args);
         assert_eq!(out.status.code(), Some(2), "{args:?}: {}", stderr(&out));

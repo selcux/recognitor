@@ -153,6 +153,8 @@ fn commands_that_need_declarations_fail_early_without_a_config_file() {
     for args in [
         &["bootstrap", "write", "claude"][..],
         &["bootstrap", "remove", "claude"],
+        &["namespace", "write", "backend"],
+        &["namespace", "remove"],
         &["doctor"],
     ] {
         let out = t.recognitor(args).arg("--vault").arg(&vault).output().unwrap();
