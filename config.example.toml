@@ -1,0 +1,86 @@
+# Recognitor configuration example.
+#
+# Copy this file to your per-user local config path:
+#   Windows: %LOCALAPPDATA%\recognitor\config\config.toml
+#   Linux:   ~/.config/recognitor/config.toml
+#   macOS:   ~/Library/Application Support/recognitor/config.toml
+#
+# Override the config file location with the RECOGNITOR_CONFIG environment variable.
+# Scalar keys can also be read and written via `recognitor config get|set <section.key>`.
+
+[vault]
+# Vault root folder. Overridden by `--vault` or `RECOGNITOR_VAULT`.
+# path = "/path/to/your/vault"
+
+[db]
+# SQLite index file path. Overridden by `RECOGNITOR_DB`.
+# Defaults to the per-user cache folder when unset.
+# path = "/path/to/index.db"
+
+[bootstrap]
+# Soft token budget for `recognitor bootstrap` and `load_bootstrap` (whole number >= 1).
+# Default: 4000
+# max_tokens = 4000
+
+[read]
+# Soft token limit for `recognitor read` and `read_note` before cutting (whole number >= 1).
+# Default: 4000
+# max_tokens = 4000
+
+
+# ------------------------------------------------------------------------------
+# Global harness instruction files (`doctor`, `bootstrap write`, `bootstrap remove`)
+# ------------------------------------------------------------------------------
+# Each `[harness.<name>]` table declares one tool's global instruction directory:
+#   directory (required): home-relative (`~/...`) or absolute path.
+#                         `~` expands to the user profile (%USERPROFILE% / $HOME);
+#                         CODEX_HOME, XDG_CONFIG_HOME, and OPENCODE_CONFIG_DIR are not read.
+#   files (optional):     relative paths inside `directory`.
+#                         Omitted or `[]` defaults to ["AGENTS.md"].
+#
+# Harnesses whose `directory` does not exist on disk are skipped.
+# The binary has no hardcoded fallback list; remove or edit tables to match your setup.
+
+[harness.claude]
+directory = "~/.claude"
+files = ["CLAUDE.md"]
+
+[harness.antigravity]
+directory = "~/.gemini"
+
+[harness.codex]
+directory = "~/.codex"
+
+[harness.opencode]
+directory = "~/.config/opencode"
+
+# Example custom harness:
+# [harness.my-tool]
+# directory = "~/.my-tool"
+# files = ["MY_AGENT.md"]
+
+
+# ------------------------------------------------------------------------------
+# Project-level namespace instruction files (`namespace write`, `namespace remove`, `doctor`)
+# ------------------------------------------------------------------------------
+# Each `[namespace.<name>]` table defines a harness family in the current working directory:
+#   files (required): non-empty ordered priority list of relative filenames.
+#
+# For `namespace write`, the first existing file in each table is updated (tables with
+# no matching file in the current directory are skipped).
+# For `namespace remove` and `doctor`, every existing listed file is inspected.
+# Custom filenames from `[harness.<name>].files` that are not listed below are also
+# treated as single-file candidates in the current directory.
+
+[namespace.claude]
+files = ["CLAUDE.local.md", "CLAUDE.md"]
+
+[namespace.agents]
+files = ["AGENTS.override.md", "AGENTS.md"]
+
+[namespace.gemini]
+files = ["GEMINI.md"]
+
+# Example custom namespace family:
+# [namespace.my-tool]
+# files = ["MY_AGENT.local.md", "MY_AGENT.md"]
