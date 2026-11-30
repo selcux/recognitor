@@ -27,6 +27,8 @@ pub enum Error {
     InvalidConfigValue { key: String, reason: String },
     /// `config get` of a key the file does not set.
     ConfigNotSet(String),
+    /// A command needs declarations from the config file, but the file does not exist.
+    ConfigMissing { path: PathBuf },
     /// The config file cannot be read as TOML or holds the wrong kind of value. It is never overwritten.
     Config { path: PathBuf, message: String },
     /// `bootstrap write` named a harness that the config file does not declare. Holds the name as given and the
@@ -110,8 +112,9 @@ impl fmt::Display for Error {
             Error::NoVault { config } => write!(
                 f,
                 "no vault given: pass --vault <path>, set RECOGNITOR_VAULT, or set vault.path in the config file \
-                 ({}; `recognitor config set vault.path <path>`)",
-                config.display()
+                 ({}; `recognitor config set vault.path <path>`). The example config is {}.",
+                config.display(),
+                crate::config::CONFIG_EXAMPLE_URL
             ),
             Error::UnknownConfigKey(key) => {
                 write!(
@@ -122,6 +125,13 @@ impl fmt::Display for Error {
             }
             Error::InvalidConfigValue { key, reason } => write!(f, "{key}: {reason}"),
             Error::ConfigNotSet(key) => write!(f, "{key} is not set"),
+            Error::ConfigMissing { path } => write!(
+                f,
+                "{}: this command needs a config file, but the file does not exist. Copy config.example.toml from \
+                 {} or set RECOGNITOR_CONFIG to an existing file.",
+                path.display(),
+                crate::config::CONFIG_EXAMPLE_URL
+            ),
             Error::Config { path, message } => write!(f, "{}: {message}", path.display()),
             Error::UnknownHarness { name, harnesses } => {
                 write!(f, "no harness named {name:?}")?;
@@ -204,6 +214,7 @@ impl std::error::Error for Error {
             | Error::UnknownConfigKey(_)
             | Error::InvalidConfigValue { .. }
             | Error::ConfigNotSet(_)
+            | Error::ConfigMissing { .. }
             | Error::Config { .. }
             | Error::UnknownHarness { .. }
             | Error::InstructionFile { .. }

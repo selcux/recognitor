@@ -68,24 +68,13 @@ pub fn load_harnesses_with_home(config_path: &Path, home: PathBuf) -> Result<Vec
 }
 
 fn load_harnesses_inner(config_path: &Path, home: Option<PathBuf>) -> Result<Vec<Harness>> {
-    let doc = read_document(config_path)?;
+    crate::config::require_file(config_path)?;
+    let doc = crate::config::read_document(config_path)?;
     let drafts = merge_harnesses(config_path, &doc)?;
     drafts
         .into_iter()
         .map(|d| resolve_harness(config_path, home.as_deref(), d))
         .collect()
-}
-
-fn read_document(path: &Path) -> Result<DocumentMut> {
-    let text = match fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(DocumentMut::new()),
-        Err(e) => return Err(Error::io(path, e)),
-    };
-    text.parse::<DocumentMut>().map_err(|e| Error::Config {
-        path: path.to_path_buf(),
-        message: e.message().to_string(),
-    })
 }
 
 fn bad_config(path: &Path, message: impl Into<String>) -> Error {
@@ -587,10 +576,13 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_config_declares_no_harness() {
+    fn a_missing_config_is_an_error_that_points_to_the_example() {
         let t = Temp::new();
-        let list = load_harnesses_with_home(&t.config(), t.home()).unwrap();
-        assert!(list.is_empty());
+        let err = load_harnesses_with_home(&t.config(), t.home()).unwrap_err();
+        let text = err.to_string();
+        assert!(text.contains("needs a config file"), "{text}");
+        assert!(text.contains("config.example.toml"), "{text}");
+        assert!(text.contains(crate::config::CONFIG_EXAMPLE_URL), "{text}");
     }
 
     #[test]

@@ -127,8 +127,42 @@ fn no_vault_names_all_three_places() {
     assert!(matches!(err, Error::NoVault { .. }));
     assert!(err.is_usage());
     let text = err.to_string();
-    for needle in ["--vault", "RECOGNITOR_VAULT", "vault.path"] {
+    for needle in ["--vault", "RECOGNITOR_VAULT", "vault.path", "config.example.toml"] {
         assert!(text.contains(needle), "{needle}: {text}");
+    }
+}
+
+#[test]
+fn a_command_with_everything_it_needs_works_without_a_config_file() {
+    let t = Temp::new();
+    let vault = t.vault("no-config");
+    let out = t
+        .recognitor(&["search", "zebra", "--vault"])
+        .arg(&vault)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(stdout(&out).contains("common/Live"), "{}", stdout(&out));
+    assert!(!t.config().exists());
+}
+
+#[test]
+fn commands_that_need_declarations_fail_early_without_a_config_file() {
+    let t = Temp::new();
+    let vault = t.vault("config-required");
+    for args in [
+        &["bootstrap", "write", "claude"][..],
+        &["bootstrap", "remove", "claude"],
+        &["doctor"],
+    ] {
+        let out = t.recognitor(args).arg("--vault").arg(&vault).output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {}", stderr(&out));
+        assert_eq!(stdout(&out), "", "{args:?}");
+        let text = stderr(&out);
+        assert!(text.contains("needs a config file"), "{args:?}: {text}");
+        assert!(text.contains("config.example.toml"), "{args:?}: {text}");
+        assert!(text.contains(config::CONFIG_EXAMPLE_URL), "{args:?}: {text}");
+        assert!(!t.config().exists(), "{args:?}: the command created a config file");
     }
 }
 

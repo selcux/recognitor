@@ -23,6 +23,20 @@ pub const VAULT_ENV: &str = "RECOGNITOR_VAULT";
 /// Environment variable that replaces the config file path. Not in the docs: a seam so that tests, and anyone who
 /// needs a second setup, never touch the per-user file.
 pub const CONFIG_ENV: &str = "RECOGNITOR_CONFIG";
+/// The example config users can copy when a command needs a file that does not exist.
+pub const CONFIG_EXAMPLE_URL: &str = "https://gitlab.com/selcux/recognitor/-/blob/main/config.example.toml";
+
+/// Requires the config file for a command that reads declarations from it. A missing file is a clear setup error;
+/// commands that can use defaults keep treating it as empty through [`read_document`].
+pub fn require_file(path: &Path) -> Result<()> {
+    match fs::metadata(path) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Error::ConfigMissing {
+            path: path.to_path_buf(),
+        }),
+        Err(e) => Err(Error::io(path, e)),
+    }
+}
 
 pub const VAULT_PATH_KEY: &str = "vault.path";
 pub const DB_PATH_KEY: &str = "db.path";
@@ -70,7 +84,7 @@ fn known(key: &str) -> Result<(&str, &str)> {
 
 /// The file as an editable document; a missing file is an empty document. A file that does not parse is an error and
 /// is never overwritten. The document keeps comments and formatting, so a `set` changes only its own value.
-fn read_document(path: &Path) -> Result<DocumentMut> {
+pub(crate) fn read_document(path: &Path) -> Result<DocumentMut> {
     let text = match fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(DocumentMut::new()),

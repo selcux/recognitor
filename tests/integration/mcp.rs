@@ -1259,7 +1259,9 @@ fn a_missing_vault_fails_before_serving_and_prints_nothing_to_stdout() {
     let out = v.command().arg("mcp").output().unwrap();
     assert!(!out.status.success());
     assert!(out.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&out.stderr).starts_with("error: no vault given"));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.starts_with("error: no vault given"), "{stderr}");
+    assert!(stderr.contains("config.example.toml"), "{stderr}");
 }
 
 #[test]
