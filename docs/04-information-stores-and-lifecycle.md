@@ -247,7 +247,18 @@ The namespace block is the payload from `load_namespace(ns)`, between two marker
 <!-- recognitor namespace end -->
 ```
 
-The sha is the SHA-256 of the bytes between the lines. The stored namespace is the folder's spelling in the vault. A namespace, stamp, or payload disagreement means the block is out of date. A partial or repeated marker arrangement is misconfigured. `write` refuses a payload that contains a namespace marker line.
+The start line is the shared prefix, then the namespace name, then ` sha=`, then 64 hex digits, then ` -->`. The last ` sha=` separates the name from the stamp, so a namespace name may contain spaces or `=`. The stored namespace is the folder's spelling in the vault. A marker is a whole line, and one trailing carriage return is stripped before it is recognized.
+
+The sha is the SHA-256 of the raw bytes between the lines. Line endings are not normalized, as in the bootstrap block. `write` refuses a payload that contains a namespace marker line.
+
+| Markers and bytes | State |
+| :--- | :--- |
+| No marker line | Block absent |
+| One start and one end, canonical namespace, stamp and bytes match the payload | Up to date |
+| One start and one end, namespace, stamp, or bytes differ | Out of date |
+| One marker line, more than one line of either marker, or the end before the start | Misconfigured |
+
+A stored namespace that no longer loads is reported by `doctor` even though its complete block is structurally valid.
 
 `doctor` checks only project files that already carry a namespace marker. It reads the namespace from the marker, compiles each distinct namespace once, and prints rows such as `namespace recognitor AGENTS.md +`. The marks are `+` up to date, `↑` out of date, `?` misconfigured, and `×` a namespace that cannot be loaded. It prints no namespace fix command: use `namespace remove` and then `namespace write <ns>` when the block should be regenerated.
 
