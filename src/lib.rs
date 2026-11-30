@@ -22,6 +22,7 @@ pub mod ghosts;
 pub mod harness;
 pub mod hash;
 pub mod index;
+mod instruction_block;
 pub mod lint;
 pub mod mcp;
 pub mod move_cli;

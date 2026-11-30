@@ -7,13 +7,13 @@
 //! `[harness.<name>]` tables, the marker scan, and the block states.
 
 use std::fs;
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use toml_edit::{DocumentMut, Table};
 
 use crate::error::{Error, Result};
 use crate::hash::sha256_hex;
+use crate::instruction_block as block_impl;
 
 pub const START_PREFIX: &[u8] = b"<!-- recognitor bootstrap sha=";
 pub const START_SUFFIX: &[u8] = b" -->";
@@ -302,106 +302,15 @@ fn home_dir() -> Result<PathBuf> {
         })
 }
 
-/// The bootstrap block's markers, as found in one file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Block {
-    /// No start or end marker line.
-    None,
-    /// One start line and one end line, the end after the start.
-    Complete(BlockSpan),
-    /// Any other marker arrangement.
-    Misconfigured,
-}
+/// The bootstrap block's markers, as found in one file. The marker is the stamp.
+pub type Block = block_impl::Block<String>;
 
-/// Where a complete block sits in the file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BlockSpan {
-    /// Byte offset of the start line's first byte.
-    pub start: usize,
-    /// Byte offset just past the end line and its line ending, or the end of the file.
-    pub end: usize,
-    /// The bytes between the two lines.
-    body: Range<usize>,
-    /// The 64 hex digits the start line carries.
-    stamp: String,
-}
-
-impl BlockSpan {
-    fn body<'a>(&self, content: &'a [u8]) -> &'a [u8] {
-        &content[self.body.clone()]
-    }
-}
-
-/// One line of a file: its bytes without the line ending, and the byte spans around it.
-struct Line<'a> {
-    /// First byte of the line.
-    start: usize,
-    /// First byte after the line's `\n`, or the end of the file.
-    next: usize,
-    /// The line without one trailing `\r`.
-    text: &'a [u8],
-}
-
-struct Lines<'a> {
-    content: &'a [u8],
-    offset: usize,
-}
-
-fn lines(content: &[u8]) -> Lines<'_> {
-    Lines { content, offset: 0 }
-}
-
-impl<'a> Iterator for Lines<'a> {
-    type Item = Line<'a>;
-
-    fn next(&mut self) -> Option<Line<'a>> {
-        if self.offset >= self.content.len() {
-            return None;
-        }
-        let start = self.offset;
-        let newline = self.content[start..].iter().position(|&b| b == b'\n');
-        let next = newline.map_or(self.content.len(), |i| start + i + 1);
-        let mut text = &self.content[start..newline.map_or(self.content.len(), |i| start + i)];
-        if text.last() == Some(&b'\r') {
-            text = &text[..text.len() - 1];
-        }
-        self.offset = next;
-        Some(Line { start, next, text })
-    }
-}
+/// Where a complete bootstrap block sits in the file.
+pub type BlockSpan = block_impl::BlockSpan<String>;
 
 /// Scans the marker lines of one instruction file.
 pub fn block(content: &[u8]) -> Block {
-    let mut starts: Vec<(usize, usize, String)> = Vec::new();
-    let mut ends: Vec<(usize, usize)> = Vec::new();
-    for line in lines(content) {
-        if let Some(stamp) = parse_start_line(line.text) {
-            starts.push((line.start, line.next, stamp));
-        } else if line.text == END_MARKER {
-            ends.push((line.start, line.next));
-        }
-    }
-    if starts.is_empty() && ends.is_empty() {
-        return Block::None;
-    }
-    if starts.len() != 1 || ends.len() != 1 {
-        return Block::Misconfigured;
-    }
-    let Some((start, body_start, stamp)) = starts.pop() else {
-        return Block::Misconfigured;
-    };
-    let Some((body_end, end)) = ends.pop() else {
-        return Block::Misconfigured;
-    };
-    if body_end <= start || body_start > body_end || end < body_end {
-        return Block::Misconfigured;
-    }
-    Block::Complete(BlockSpan {
-        start,
-        end,
-        body: body_start..body_end,
-        stamp,
-    })
+    block_impl::scan(content, parse_start_line, END_MARKER)
 }
 
 fn parse_start_line(line: &[u8]) -> Option<String> {
@@ -417,16 +326,15 @@ fn parse_start_line(line: &[u8]) -> Option<String> {
 
 /// Whether `content` holds a line that [`block`] would read as a start or end marker.
 pub fn has_marker_line(content: &[u8]) -> bool {
-    lines(content).any(|line| parse_start_line(line.text).is_some() || line.text == END_MARKER)
+    block_impl::has_marker_line(content, |line| parse_start_line(line).map(|_| ()), END_MARKER)
 }
 
-/// The bytes written between the marker lines: `payload` with a final newline when it has none.
-fn block_body(payload: &[u8]) -> Vec<u8> {
-    let mut body = payload.to_vec();
-    if !body.ends_with(b"\n") {
-        body.push(b'\n');
-    }
-    body
+fn start_line(body: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(START_PREFIX.len() + START_SUFFIX.len() + 64);
+    out.extend_from_slice(START_PREFIX);
+    out.extend_from_slice(sha256_hex(body).as_bytes());
+    out.extend_from_slice(START_SUFFIX);
+    out
 }
 
 /// The two marker lines around `payload`, ending with a newline.
@@ -434,46 +342,25 @@ fn block_body(payload: &[u8]) -> Vec<u8> {
 /// The sha is the SHA-256 of the bytes written between the lines. A payload without a final newline gets one, and
 /// that newline is hashed too, so `classify_bytes` reads the block as up to date.
 pub fn render_block(payload: &[u8]) -> Vec<u8> {
-    let body = block_body(payload);
-    let mut out = Vec::with_capacity(body.len() + START_PREFIX.len() + START_SUFFIX.len() + END_MARKER.len() + 67);
-    out.extend_from_slice(START_PREFIX);
-    out.extend_from_slice(sha256_hex(&body).as_bytes());
-    out.extend_from_slice(START_SUFFIX);
-    out.push(b'\n');
-    out.extend_from_slice(&body);
-    out.extend_from_slice(END_MARKER);
-    out.push(b'\n');
-    out
+    let body = block_impl::block_body(payload);
+    block_impl::render_block(&start_line(&body), END_MARKER, payload)
 }
 
 /// `content` with the block appended. A newline goes between the two when `content` does not end with one.
 pub fn append_block(content: &[u8], payload: &[u8]) -> Vec<u8> {
-    let block = render_block(payload);
-    let mut out = Vec::with_capacity(content.len() + block.len() + 1);
-    out.extend_from_slice(content);
-    if !content.is_empty() && !content.ends_with(b"\n") {
-        out.push(b'\n');
-    }
-    out.extend_from_slice(&block);
-    out
+    let body = block_impl::block_body(payload);
+    block_impl::append_block(content, &start_line(&body), END_MARKER, payload)
 }
 
 /// `content` with the complete block at `span` replaced. The text before and after keeps its bytes.
 pub fn replace_block(content: &[u8], span: &BlockSpan, payload: &[u8]) -> Vec<u8> {
-    let block = render_block(payload);
-    let mut out = Vec::with_capacity(content.len() + block.len());
-    out.extend_from_slice(&content[..span.start]);
-    out.extend_from_slice(&block);
-    out.extend_from_slice(&content[span.end..]);
-    out
+    let body = block_impl::block_body(payload);
+    block_impl::replace_block(content, span, &start_line(&body), END_MARKER, payload)
 }
 
 /// `content` with the complete block at `span` deleted. The text before and after keeps its bytes.
 pub fn remove_block(content: &[u8], span: &BlockSpan) -> Vec<u8> {
-    let mut out = Vec::with_capacity(content.len() - (span.end - span.start));
-    out.extend_from_slice(&content[..span.start]);
-    out.extend_from_slice(&content[span.end..]);
-    out
+    block_impl::remove_block(content, span)
 }
 
 /// Classifies the raw bytes of one instruction file against the compiled payload.
@@ -483,8 +370,8 @@ pub fn classify_bytes(content: &[u8], payload: &[u8]) -> FileState {
         Block::Misconfigured => FileState::Misconfigured,
         Block::Complete(span) => {
             let body_hash = sha256_hex(span.body(content));
-            let stamp_ok = span.stamp.eq_ignore_ascii_case(&body_hash);
-            let payload_ok = body_hash == sha256_hex(&block_body(payload));
+            let stamp_ok = span.marker.eq_ignore_ascii_case(&body_hash);
+            let payload_ok = body_hash == sha256_hex(&block_impl::block_body(payload));
             if stamp_ok && payload_ok {
                 FileState::UpToDate
             } else {
