@@ -1,10 +1,11 @@
 [package]
 name = "recognitor"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 license = "CPAL-1.0"
 description = "Local-first Markdown memory engine for LLMs, with SQLite as a disposable projection"
-publish = false
+publish = ["crates-io"]
+readme = "README.md"
 authors = ["Selçuk Öztürk"]
 repository = "https://gitlab.com/selcux/recognitor"
 

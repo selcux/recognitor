@@ -257,12 +257,65 @@ publish-packages:
     expire_in: 1 day
 
 # --- Release Stage ---
+# A crates.io version is permanent, so publish only after the binary archives exist and every test has
+# passed. The version lookup makes a retried pipeline skip a crate that is already uploaded.
+# The first upload uses a scoped CARGO_REGISTRY_TOKEN because Trusted Publishing cannot be configured
+# before the crate exists. Remove that CI variable after the first release; later tags exchange the OIDC token.
+publish-crates:
+  extends: .rust-linux
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: publish-packages
+  environment:
+    name: release
+  id_tokens:
+    CRATES_IO_ID_TOKEN:
+      aud: crates.io
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends curl jq
+  script:
+    - VERSION="${CI_COMMIT_TAG#v}"
+    - |
+      STATUS=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+        --user-agent "recognitor-release (https://gitlab.com/selcux/recognitor)" \
+        "https://crates.io/api/v1/crates/recognitor/${VERSION}")
+      case "$STATUS" in
+        200)
+          echo "recognitor ${VERSION} is already on crates.io, skipping"
+          exit 0
+          ;;
+        404) ;;
+        *)
+          echo "crates.io version lookup failed with HTTP ${STATUS}" >&2
+          exit 1
+          ;;
+      esac
+    - |
+      if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
+        RESPONSE=$(curl --fail-with-body --silent --show-error \
+          --request POST "https://crates.io/api/v1/trusted_publishing/tokens" \
+          --header "Content-Type: application/json" \
+          --header "User-Agent: recognitor-release (https://gitlab.com/selcux/recognitor)" \
+          --data "{\"jwt\": \"${CRATES_IO_ID_TOKEN}\"}")
+        CARGO_REGISTRY_TOKEN=$(printf '%s' "$RESPONSE" | jq -r '.token // empty')
+        if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+          echo "crates.io token exchange failed" >&2
+          printf '%s\n' "$RESPONSE" >&2
+          exit 1
+        fi
+        export CARGO_REGISTRY_TOKEN
+      fi
+    - cargo publish --locked --registry crates-io
+
 create-release:
   stage: release
   image: registry.gitlab.com/gitlab-org/cli:latest
   rules:
     - if: $CI_COMMIT_TAG
   needs:
+    - job: publish-crates
     - job: publish-packages
       artifacts: true
   script:

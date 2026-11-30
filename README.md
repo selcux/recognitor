@@ -261,7 +261,13 @@ relink(old: "ideas/Caching", new: "design/b/Caching", notes: ["ops/Runbook"])
 
 ### Install
 
-1. **Build and install** the binary:
+1. **Install** the binary from crates.io:
+
+   ```bash
+   cargo install recognitor --locked
+   ```
+
+   To build the checkout instead:
 
    ```bash
    cargo install --path .
