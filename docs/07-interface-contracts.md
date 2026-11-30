@@ -41,7 +41,7 @@ A note's store comes from its namespace: `bootstrap`, `archive`, or any other na
 | Surface | Tools / commands |
 | :--- | :--- |
 | **MCP** | `load_bootstrap`, `load_namespace`, `search`, `context`, `read_note`, `write_note`, `edit_note`, `move_note`, `relink`, `delete_note` |
-| **CLI** | `bootstrap [--list]`, `bootstrap write <harness>...`, `bootstrap remove <harness>...`, `search`, `context`, `read`, `move`, `relink`, `ghosts [<link>]`, `trash empty`, `sync`, `rebuild`, `lint [--strict]`, `doctor`, `config get/set` |
+| **CLI** | `bootstrap [--list]`, `bootstrap write <harness>...`, `bootstrap remove <harness>...`, `namespace <ns>`, `namespace write <ns>`, `namespace remove`, `search`, `context`, `read`, `move`, `relink`, `ghosts [<link>]`, `trash empty`, `sync`, `rebuild`, `lint [--strict]`, `doctor`, `config get/set` |
 
 - **CLI-only:** `ghosts` (backlog gardening is a human job, not an agent job).
 - **Rejected: a `query` command for raw SQL.** The schema is a disposable projection that changes without migrations; exposing raw SQL would turn it into an API people depend on.
@@ -628,15 +628,15 @@ The CLI has no `write`, `edit` or `delete` commands for notes. A human edits not
 
 | Command | Why it exists |
 | :--- | :--- |
-| `bootstrap [--list]`, `search`, `context`, `read` | Inspect what agents see; the session-start hook runs `bootstrap` ([04-information-stores-and-lifecycle.md §5.1](04-information-stores-and-lifecycle.md)) |
+| `bootstrap [--list]`, `namespace <ns>`, `search`, `context`, `read` | Inspect what agents see; session-start hooks run `bootstrap` and `namespace` ([04-information-stores-and-lifecycle.md §5.1](04-information-stores-and-lifecycle.md)) |
 | `move`, `relink` | A move needs the link check and `relink` (§6.1); a move made outside Recognitor needs `relink` alone (§6.2) |
-| `ghosts [<link>]`, `lint [--strict]`, `doctor`, `bootstrap write`, `bootstrap remove`, `trash empty` | Maintenance |
+| `ghosts [<link>]`, `lint [--strict]`, `doctor`, `bootstrap write`, `bootstrap remove`, `namespace write`, `namespace remove`, `trash empty` | Maintenance |
 | `sync`, `rebuild`, `config get/set` | Engine control |
 
 - **Same arguments as MCP:** a CLI command takes its MCP tool's arguments by the same names. The first required argument is positional, and every optional one is an option with its name: `search <query> --ns <name> --page <n>`, `context <note> --page <n>`, `read <note> --section <heading> --query <text>`. A tool with several required arguments takes them all as positionals, in order, a list last: `relink <old> <new> <note>...`. The one exception is `move`, which takes no `expected_checksum` (§12.1).
 - **An option on the wrong command is a bad argument** (§2.1), never ignored: ignoring `--page 2` on `read` would return a wrong result that looks right. The message names the commands that take it: `--ns belongs to search`, `--page belongs to search and context`, `--section and --query belong to read`, `--relink belongs to move`, `--list belongs to bootstrap`, `--strict belongs to lint`, `--report belongs to sync and rebuild`.
 - **Which vault:** the `--vault <path>` flag, else the `RECOGNITOR_VAULT` environment variable, else `vault.path` in the config file. With none of them set, the command fails with an error that names all three. Sessions, hooks and the MCP server start in code repos, not in the vault, so the vault is never guessed from the current folder. The MCP server finds its vault the same way.
-- **Config file:** `config.toml` in the per-user local config folder, `ProjectDirs::config_local_dir()` from the `directories` crate (Windows: `%LOCALAPPDATA%\recognitor\config\config.toml`). Local, not roaming, because a vault path belongs to one machine. The `RECOGNITOR_CONFIG` environment variable points at another config file, for tests and portable setups. `config get/set` reads and writes it and keeps comments and unknown keys; keys follow the `section.name` style ([05-database-schema-specification.md §5](05-database-schema-specification.md#5-database-file-location)). Harness entries are `[harness.<name>]` tables in that same file. They are not `config get` or `config set` keys: those commands leave a harness table as it is, and `search` does not read it. A TOML syntax error still fails every command that parses the file. What the tables hold, and how `doctor`, `bootstrap write`, and `bootstrap remove` read them, is §12.5.
+- **Config file:** `config.toml` in the per-user local config folder, `ProjectDirs::config_local_dir()` from the `directories` crate (Windows: `%LOCALAPPDATA%\recognitor\config\config.toml`). Local, not roaming, because a vault path belongs to one machine. The `RECOGNITOR_CONFIG` environment variable points at another config file, for tests and portable setups. `config get/set` reads and writes it and keeps comments and unknown keys; keys follow the `section.name` style ([05-database-schema-specification.md §5](05-database-schema-specification.md#5-database-file-location)). Harness entries are `[harness.<name>]` tables and project instruction groups are `[namespace.<name>]` tables in that same file. They are not `config get` or `config set` keys: those commands leave both kinds of table as they are, and `search` does not read them. A TOML syntax error still fails every command that parses the file. A command that needs declarations treats a missing file as an error and stops before the vault or an edit; the error points to `config.example.toml` in the repository. A command that supplies everything else with `--vault` or `RECOGNITOR_VAULT` still works without the file. What the tables hold, and how `doctor`, the block commands, and discovery read them, is §12.5 to §12.10.
 
 `load_bootstrap` behaves as specified in [04-information-stores-and-lifecycle.md §2.2](04-information-stores-and-lifecycle.md#22-loading-load_bootstrap), failure output included; it keeps no state, so it needs no change for the stateless server.
 
@@ -786,7 +786,7 @@ A symlink or junction in place of the trash directory is not followed. Nothing i
 
 ### 12.5 `doctor`
 
-Checks the bootstrap block in each installed harness instruction file ([04-information-stores-and-lifecycle.md §5.3](04-information-stores-and-lifecycle.md#53-the-bootstrap-block)). Read-only: it creates nothing and edits nothing. It takes no harness name and no flag of its own. `--vault` applies, as it does for `bootstrap`. The fix it suggests is §12.6.
+Checks the bootstrap block in each installed harness instruction file ([04-information-stores-and-lifecycle.md §5.3](04-information-stores-and-lifecycle.md#53-the-bootstrap-block)) and then the namespace blocks in the current project's instruction files ([§5.4](04-information-stores-and-lifecycle.md#54-the-namespace-block)). Read-only: it creates nothing and edits nothing. It takes no harness name and no flag of its own. `--vault` applies, as it does for `bootstrap`. The bootstrap fix it suggests is §12.6; namespace blocks are fixed with §12.9 and §12.10.
 
 ```
 $ recognitor doctor
@@ -797,9 +797,10 @@ opencode ?
 pi ×
 ---
 recognitor bootstrap write antigravity codex
+namespace recognitor AGENTS.md +
 ```
 
-- **Line:** `<name> <mark>`, or `<name> <file> <mark>` when that harness lists more than one file. The path stays off the report. The marks are the states of §5.3 of doc 04:
+- **Bootstrap line:** `<name> <mark>`, or `<name> <file> <mark>` when that harness lists more than one file. The path stays off the report. The marks are the states of §5.3 of doc 04:
 
 | Mark | State |
 | :--- | :--- |
@@ -809,20 +810,21 @@ recognitor bootstrap write antigravity codex
 | `?` | misconfigured |
 | `×` | missing |
 
-- **Suggestion:** after the list, when any file is `-` or `↑`, a `---` line and one command: `recognitor bootstrap write <name> [<name>...]`. Names are those harnesses, once each, in the order they first appear, separated by spaces. No such file means no `---` and no command. `?` and `×` are never listed: a one-marker file and a missing file stay as they are until someone fixes them by hand. §12.6 runs the command as printed.
-- **Order:** the order of the tables in the file. Files of one harness follow its `files` list.
-- **Not installed:** a harness whose directory is absent is skipped. Nothing is printed for it, and the directory is not created. When every harness is skipped, stdout and stderr stay empty and the exit code is 0.
-- **Vault:** after the table parses and every present harness directory is a directory, `doctor` compiles the payload the same way `recognitor bootstrap` does, including when every harness was skipped. No vault is a usage error (§2.1). A missing `bootstrap/index.md` is the same error as `bootstrap`.
+- **Suggestion:** after the bootstrap rows, when any bootstrap file is `-` or `↑`, a `---` line and one command: `recognitor bootstrap write <name> [<name>...]`. Names are those harnesses, once each, in the order they first appear, separated by spaces. No such file means no `---` and no command. `?` and `×` are never listed: a one-marker file and a missing file stay as they are until someone fixes them by hand. §12.6 runs the command as printed.
+- **Namespace rows:** follow the bootstrap suggestion, in discovery order (§12.9). A project file with no namespace marker produces no row. A complete marker supplies its stored namespace; each distinct namespace is compiled once. A namespace row is `namespace <ns> <file> <mark>`, or `namespace <file> ?` when the marker arrangement cannot supply a namespace. The marks are `+` up to date, `↑` out of date, `?` misconfigured, and `×` for a stored namespace that no longer loads. `doctor` prints no namespace fix command; use `namespace remove` and then `namespace write <ns>` when the block should be regenerated.
+- **Order:** bootstrap harness tables first, in file order, files of one harness following its `files` list. Namespace candidates follow in discovery order.
+- **Not installed:** a harness whose directory is absent is skipped. Nothing is printed for it, and the directory is not created. When every harness is skipped, the bootstrap part stays empty.
+- **Vault:** after the configuration and present harness directories pass, `doctor` compiles the bootstrap payload the same way `recognitor bootstrap` does, including when every harness was skipped. No vault is a usage error (§2.1). A missing `bootstrap/index.md` is the same error as `bootstrap`.
 - **Streams:** the report goes to stdout, and stderr stays empty. A bad table, a path that exists and is not a directory, or an instruction path that exists and is not a file goes to stderr as `error:`, with nothing on stdout and no partial report.
-- **Order of checks:** the table is read first, then the directories. Either failure exits before the vault is opened, so a bad table does not sweep.
+- **Order of checks:** the config tables are read first, then harness directories and namespace discovery. Any failure there exits before the vault is opened, so a bad table does not sweep. A missing config file is an error before all of them and points to `config.example.toml`.
 
 | Exit | When |
 | :--- | :--- |
-| 0 | Every printed file is `up to date`, or every harness was skipped |
-| 1 | Any file is not `up to date`, or the table or a path shape is wrong, or the command failed (§2.1) |
+| 0 | Every printed bootstrap and namespace row is `up to date`, no namespace marker exists, or every harness was skipped |
+| 1 | Any printed file is not `up to date`, a table or path shape is wrong, the config file is missing, or the command failed (§2.1) |
 | 2 | Bad arguments, including no vault (§2.1) |
 
-**Harness tables.** Harnesses are the `[harness.<name>]` tables in the config file. A missing file is an empty document: no harness is checked. The file is not rewritten.
+**Harness tables.** Harnesses are the `[harness.<name>]` tables in the config file. `doctor` requires the file to exist. An existing empty file declares no harness. The file is not rewritten.
 
 ```toml
 [harness.claude]
@@ -857,13 +859,52 @@ A harness error is `error: <config path>: <message>`. The rows that start with `
 | `~` plus a username, or `~` not followed by `/` or `\` | `[harness.<name>].directory "<value>" is not a home-relative path; use ~/... or an absolute path` |
 | Relative directory | `[harness.<name>].directory "<value>" is relative; use ~/... or an absolute path` |
 | Empty file path | `[harness.<name>].files has an empty path` |
-| Absolute file path | `[harness.<name>].files entry "<path>" is absolute; use a path inside the harness directory` |
+| Absolute file path | `[harness.<name>].files entry "<path>" is absolute; use a relative path` |
 | A `..` component | `[harness.<name>].files entry "<path>" has a .. component` |
 | Repeated file path | `[harness.<name>].files repeats "<path>"` |
 | No user profile | `<home>: no user profile directory found; set harness directories to absolute paths` |
 | Path exists and is not a directory | `<path>: <path> exists and is not a directory` |
 | Instruction path is a directory | `<path>: <path> is a directory; expected an instruction file` |
 | Instruction path is not a file | `<path>: <path> is not a file` |
+
+**Namespace tables.** Project instruction groups are the `[namespace.<name>]` tables in the same config file. `namespace write`, `namespace remove`, and `doctor` require the file to exist. An existing empty file declares no groups. The file is not rewritten.
+
+```toml
+[namespace.claude]
+files = ["CLAUDE.local.md", "CLAUDE.md"]
+
+[namespace.agents]
+files = ["AGENTS.override.md", "AGENTS.md"]
+
+[namespace.gemini]
+files = ["GEMINI.md"]
+```
+
+- **`files`:** required, non-empty, and an array of strings. Its order is the family's priority order.
+- **Each entry:** a relative path inside the current working directory. Absolute, empty, and `..` entries are errors. A repeated path in one group is an error under the same normalized-key rule as harness files.
+- **No other field:** a typo is an error.
+- **Order:** tables keep their order in the file. Group names are labels, not vault namespace names and not command arguments.
+- **Discovery:** namespace groups are followed by custom paths from `[harness.<name>].files` that no group already covers. The harness global directory does not need to exist.
+
+A namespace table error is `error: <config path>: <message>`. Shared file-entry errors use the namespace table name in place of the harness table name.
+
+| Case | Message |
+| :--- | :--- |
+| `[namespace]` is not a table | `[namespace] must be a table of namespace groups` |
+| An entry is not a table | `[namespace.<name>] must be a table` |
+| No `files` field | `[namespace.<name>] needs a non-empty files array` |
+| Empty `files` | `[namespace.<name>].files must not be empty` |
+| `files` is not an array | `[namespace.<name>].files must be an array of strings` |
+| One entry is not a string | `[namespace.<name>].files[<n>] must be a string` |
+| Unknown field | `[namespace.<name>] has unknown field "<field>"; only files is valid` |
+
+A missing config file is:
+
+```text
+<config path>: this command needs a config file, but the file does not exist.
+Copy config.example.toml from https://gitlab.com/selcux/recognitor/-/blob/main/config.example.toml
+or set RECOGNITOR_CONFIG to an existing file.
+```
 
 - **Usage messages:** `unexpected argument: <word>`.
 
@@ -947,6 +988,84 @@ codex: C:\Users\me\.codex\AGENTS.md
 | Instruction path is a directory | `<path>: <path> is a directory; expected an instruction file` |
 | Instruction path is not a file | `<path>: <path> is not a file` |
 | One marker line | `<path>: the bootstrap block is misconfigured; the file was not changed. Fix it by hand.` |
+
+- **Usage messages:** `unexpected argument: <word>`.
+
+### 12.8 `namespace <ns>`
+
+Prints the same payload as `load_namespace(ns)` (§3) for a session-start hook or a person inspecting what the agent sees. It reads the vault and no project declaration, so `--vault` or `RECOGNITOR_VAULT` is enough when the config file is absent.
+
+- **No extra text:** the bytes are exactly the MCP result, including the `Pass ns: "<ns>" to search.` line or the no-index note list.
+- **Errors:** the same text and exit 1 as `load_namespace`: `No namespace "<name>".`, the `bootstrap` refusal, and a name containing `/`.
+- **Spelling:** the namespace may be typed in any case; the payload and its hint line use the folder's spelling on disk.
+- **Sweep:** it runs the ordinary stale-gated sweep before reading the entry note.
+- **Subcommands:** `write` and `remove` directly after `namespace` are reserved as subcommands. A vault namespace with either name is loaded through MCP or renamed.
+
+| Exit | When |
+| :--- | :--- |
+| 0 | The namespace payload was printed |
+| 1 | The namespace does not exist, is `bootstrap`, or the command failed (§2.1) |
+| 2 | Bad arguments, including no namespace or no vault (§2.1) |
+
+- **Usage messages:** `namespace needs a namespace`; `unexpected argument: <word>` after the first positional.
+
+### 12.9 `namespace write <ns>`
+
+Puts the current namespace block into the current project's instruction files ([04-information-stores-and-lifecycle.md §5.4](04-information-stores-and-lifecycle.md#54-the-namespace-block)). It appends when a file has no block, replaces a complete block when the namespace, stamp, or bytes differ, and leaves an up-to-date file alone. It never registers the project.
+
+```
+$ recognitor namespace write recognitor
+Wrote:
+recognitor: C:\projects\recognitor\AGENTS.md
+```
+
+- **Config required:** the config file must exist. Namespace tables and harness tables are read and validated before discovery or an edit (§12.5). A missing file is the config error there and points to `config.example.toml`.
+- **Discovery:** candidates from `[namespace.<name>]` tables, in table order, then unique custom paths from `[harness.<name>].files`. Only the current working directory is read. No parent is searched and no file or folder is created. A candidate that exists but is not a regular file is an error.
+- **Selected files:** the first existing file in each namespace group, plus every existing custom harness candidate. Other files in a group are left alone. A lower-priority file that already holds a complete namespace block gets `warning: <path> also holds a namespace block; the project may load it twice` on stderr.
+- **One file once:** symlink, junction, hard-link, and alternate-path aliases resolve to one candidate. The first path in discovery order is reported. Each resolved target is written, so a symlink keeps its name and hard-link aliases receive the same bytes.
+- **Checks, before any edit:** every selected file is read and checked before the namespace payload is compiled. A malformed marker arrangement stops the command with:
+
+  ```text
+  <path>: the namespace block is misconfigured; the file was not changed. Fix it by hand.
+  ```
+
+  No candidate stops with `<cwd>: no project instruction file found. Add a [namespace.<name>] table from <config.example.toml URL>.` Both happen before the vault opens.
+- **Payload:** the `recognitor namespace <ns>` text. A payload containing either namespace marker line is refused with `the namespace payload contains a marker line; no file was changed`.
+- **Edit:** the marker's namespace is the folder's canonical spelling. A complete block naming another namespace is replaced. Text before and after the block keeps its bytes. An up-to-date file is not written.
+- **Streams:** `Wrote:` and one `<ns>: <path>` line per modified file go to stdout. Nothing is printed when no file changed. Warnings and errors go to stderr.
+- **Write failure:** a filesystem failure stops the command. Files already changed stay changed; the failing file is unchanged because each target is replaced whole.
+- **Not an MCP tool:** the block is setup, not agent work.
+
+| Exit | When |
+| :--- | :--- |
+| 0 | Every changed file was written, every target was current, or blocks were only warned about in lower-priority files |
+| 1 | Missing config, bad table, no candidate, malformed block, payload marker, unknown namespace, path shape, or filesystem failure |
+| 2 | Bad arguments, including no namespace (§2.1) |
+
+- **Usage messages:** `namespace write needs a namespace`; `unexpected argument: <word>`.
+
+### 12.10 `namespace remove`
+
+Strips every complete namespace block from every existing project candidate ([04-information-stores-and-lifecycle.md §5.4](04-information-stores-and-lifecycle.md#54-the-namespace-block)). It handles lower-priority files too, and removes blocks for namespaces that no longer exist.
+
+```
+$ recognitor namespace remove
+Removed:
+recognitor: C:\projects\recognitor\AGENTS.md
+```
+
+- **Config required:** the namespace and harness tables are read and validated first. A missing config is the config error in §12.5. A bad table or no candidate stops before an edit.
+- **Checks, before any edit:** every existing candidate is read. A malformed marker stops the command with the same misconfigured text as §12.9.
+- **Edit:** every complete namespace block is deleted. The namespace and stamp do not matter. A file with no block is unchanged.
+- **Streams:** `Removed:` and one `<ns stored in the block>: <path>` line per modified file go to stdout. Nothing is printed when no file changed. Errors go to stderr.
+- **Vault:** it never opens the vault. `--vault` is accepted like every command and has no effect.
+- **Not an MCP tool.**
+
+| Exit | When |
+| :--- | :--- |
+| 0 | Every complete block was removed, every candidate had no block, or no block matched |
+| 1 | Missing config, bad table, no candidate, malformed block, path shape, or filesystem failure |
+| 2 | Bad arguments: a word after `remove` (§2.1) |
 
 - **Usage messages:** `unexpected argument: <word>`.
 

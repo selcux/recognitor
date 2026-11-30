@@ -40,6 +40,7 @@
 #
 # Harnesses whose `directory` does not exist on disk are skipped.
 # The binary has no hardcoded fallback list; remove or edit tables to match your setup.
+# `doctor`, `bootstrap write`, and `bootstrap remove` require this file to exist.
 
 [harness.claude]
 directory = "~/.claude"
@@ -69,8 +70,11 @@ directory = "~/.config/opencode"
 # For `namespace write`, the first existing file in each table is updated (tables with
 # no matching file in the current directory are skipped).
 # For `namespace remove` and `doctor`, every existing listed file is inspected.
-# Custom filenames from `[harness.<name>].files` that are not listed below are also
+# Custom filenames from `[harness.<name>].files` that are not listed above are also
 # treated as single-file candidates in the current directory.
+# These tables are the only source of project instruction groups: there is no built-in
+# fallback list. `namespace write`, `namespace remove`, and `doctor` require this file.
+# `namespace <ns>` itself needs only a vault and works when this file is absent.
 
 [namespace.claude]
 files = ["CLAUDE.local.md", "CLAUDE.md"]

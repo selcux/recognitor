@@ -113,6 +113,7 @@ Every top-level folder other than `bootstrap/` and `archive/` is a knowledge nam
 - Keeps no state. The agent passes `ns` to later searches, which rank the namespace's notes higher without filtering out the rest ([07-interface-contracts.md §3-4](07-interface-contracts.md#3-load_namespacens)).
 - A namespace without `index.md` returns its note list instead, and lint reports it.
 - `bootstrap` cannot be loaded this way; `load_bootstrap()` loads it. `archive` can be loaded explicitly ([07-interface-contracts.md §1.1](07-interface-contracts.md#11-store-access)).
+- **CLI twin:** `recognitor namespace <ns>` prints the same payload as `load_namespace(ns)`. A session-start hook can run it when the project instruction file only needs a pointer to Recognitor instead of a written block ([07-interface-contracts.md §12.8](07-interface-contracts.md#128-namespace-ns)).
 
 ### 3.2 On-Demand Retrieval
 
@@ -136,11 +137,12 @@ All other knowledge notes are cold storage, queried through full-text search, ve
 
 ### 5.1 Session Start
 
-Three ways deliver the same content:
+These ways deliver the session-start content without a model tool call:
 
-- **Block:** `recognitor bootstrap write <harness>...` copies the payload into the harness instruction file, between two marker lines (§5.3); `recognitor bootstrap remove <harness>...` strips it again. The harness reads it as part of its own instructions, so no tool call is needed at session start, and `doctor` reports when the block is stale.
+- **Bootstrap block:** `recognitor bootstrap write <harness>...` copies the payload into the global harness instruction file, between two marker lines (§5.3); `recognitor bootstrap remove <harness>...` strips it again. The harness reads it as part of its own instructions, so no tool call is needed at session start, and `doctor` reports when the block is stale.
+- **Namespace block:** `recognitor namespace write <ns>` copies the namespace entry payload into the current project's instruction file (§5.4); `recognitor namespace remove` strips it again. This replaces the instruction-only session start below for a project file that can hold the block.
 - **Instruction:** the harness instruction file says: "Session start: call `load_bootstrap()`, then `load_namespace('<project>')`."
-- **Hook (preferred where supported):** a session-start hook runs `recognitor bootstrap`, and the harness adds its output to the context. Loading then does not depend on the model following an instruction. Claude Code supports such hooks.
+- **Hook (preferred where supported):** a session-start hook runs `recognitor bootstrap` and `recognitor namespace <project>`, and the harness adds their output to the context. Loading then does not depend on the model following an instruction. Claude Code supports such hooks.
 
 ### 5.2 Harness Instruction Files
 
@@ -149,10 +151,11 @@ Harnesses load their own instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md
 | Lives in harness instruction files | Lives in the Recognitor bootstrap |
 | :--- | :--- |
 | Repository facts shared with other contributors: build and test commands, code conventions, project rules | Who the user is and how to talk to the user |
-| The pointer to Recognitor, or the written block (§5.1) | Global rules that apply in every project |
+| The pointer to Recognitor, or the written bootstrap or namespace block (§5.1) | Global rules that apply in every project |
+| Project rules that apply only to this repository | |
 | Harness-only mechanics: permissions, hooks, tool settings | |
 
-A rule stored in both places drifts, and the two copies eventually conflict. The block is not a second home: `bootstrap write` generates it from the bootstrap notes, and `doctor` reports when it no longer matches.
+A rule stored in both places drifts, and the two copies eventually conflict. A block is not a second home: `bootstrap write` and `namespace write` generate it from vault notes, and `doctor` reports when it no longer matches.
 
 ### 5.3 The bootstrap block
 
@@ -182,7 +185,7 @@ For a missing block or an out-of-date block, `doctor` suggests `recognitor boots
 
 A harness whose directory is absent is not installed. `doctor`, `write`, and `remove` skip it, do not create the directory, and do not treat the absence as an error.
 
-`doctor`, `write`, and `remove` read the `[harness.<name>]` tables in the config file and nothing else. A missing file declares no harness. The file is not rewritten. `files` omitted or `[]` means `AGENTS.md` in that directory. A table with no `directory` is an error.
+`doctor`, `write`, and `remove` read the `[harness.<name>]` tables in the config file and nothing else. A command that needs declarations treats a missing config file as an error and stops before the vault or an edit. The error points to `config.example.toml` in the repository. An existing empty file declares no harness. The file is not rewritten. `files` omitted or `[]` means `AGENTS.md` in that directory. A table with no `directory` is an error.
 
 One config that names the four common tools:
 
@@ -210,6 +213,43 @@ There is no `enabled` field. A harness whose directory is absent is skipped. The
 `write` prints `Wrote:` and one `<harness>: <path>` line per modified file, or nothing when nothing changed. When every named harness is skipped, it changes nothing, exits 0, and does not open the vault.
 
 `bootstrap remove` uses the same checks. It deletes a complete block, whether it is up to date or out of date, and leaves the rest of the file. A file with no block is unchanged. It prints `Removed:` and one `<harness>: <path>` line per modified file, or nothing when nothing changed. It does not compile the payload and does not open the vault.
+
+### 5.4 The namespace block
+
+`recognitor namespace write <ns>` puts the `recognitor namespace <ns>` payload into the current project's instruction files. `recognitor namespace remove` strips it. The commands read the current working directory only and never register a project. The full contracts are [07-interface-contracts.md §12.8](07-interface-contracts.md#128-namespace-ns) to §12.10.
+
+Project instruction-file groups are ordinary `[namespace.<name>]` tables in the config file. They are the only source of these groups; the binary has no fallback list. The default config content names the common families:
+
+```toml
+[namespace.claude]
+files = ["CLAUDE.local.md", "CLAUDE.md"]
+
+[namespace.agents]
+files = ["AGENTS.override.md", "AGENTS.md"]
+
+[namespace.gemini]
+files = ["GEMINI.md"]
+```
+
+A missing config file is an error for `namespace write`, `namespace remove`, and `doctor`. The error points to `config.example.toml` in the repository. `namespace <ns>` itself needs only a vault, so it still works without a config file.
+
+- **Discovery:** namespace groups are read in table order. Each group is an ordered priority list. Custom paths in `[harness.<name>].files` are also candidates in the current directory, unless a namespace group already covers the path. The harness's global directory does not need to exist.
+- **Write:** the first existing file in each namespace group, plus every unique custom harness file that exists. A lower-priority file in the same group is left alone. If it already holds a complete namespace block, stderr warns that the project may load the block twice.
+- **Remove and doctor:** inspect every existing candidate, including lower-priority files.
+- **One file once:** candidates that are symlinks, junctions, hard links, or alternate path spellings of one file are processed once. Writes go to the resolved target, so a symlink keeps its name and hard-link aliases stay in step.
+- **No candidate:** `write` and `remove` stop with an error before opening the vault. `doctor` prints no namespace rows.
+
+The namespace block is the payload from `load_namespace(ns)`, between two marker lines:
+
+```markdown
+<!-- recognitor namespace=<ns> sha=<64 hex digits> -->
+...payload...
+<!-- recognitor namespace end -->
+```
+
+The sha is the SHA-256 of the bytes between the lines. The stored namespace is the folder's spelling in the vault. A namespace, stamp, or payload disagreement means the block is out of date. A partial or repeated marker arrangement is misconfigured. `write` refuses a payload that contains a namespace marker line.
+
+`doctor` checks only project files that already carry a namespace marker. It reads the namespace from the marker, compiles each distinct namespace once, and prints rows such as `namespace recognitor AGENTS.md +`. The marks are `+` up to date, `↑` out of date, `?` misconfigured, and `×` a namespace that cannot be loaded. It prints no namespace fix command: use `namespace remove` and then `namespace write <ns>` when the block should be regenerated.
 
 ---
 

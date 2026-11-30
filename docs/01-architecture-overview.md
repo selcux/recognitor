@@ -88,7 +88,7 @@ Recognitor separates information by location, not by frontmatter `type`. Full sp
 2. **Knowledge namespaces (every other top-level folder):** on-demand PKM. `load_namespace(ns)` returns the namespace's `index.md` and keeps no state; the agent passes `ns` to later searches as a ranking perspective. Everything else is reached through search and graph walks.
 3. **Archive (`archive/`):** raw session records and verbatim transcripts, excluded from standard searches.
 
-The two loading functions replace fragile multi-hop procedural file reads at session start.
+The two loading functions replace fragile multi-hop procedural file reads at session start. Session-start hooks can run `recognitor bootstrap` and `recognitor namespace <ns>`, and `bootstrap write` and `namespace write` can put the same payloads into harness instruction files ([04-information-stores-and-lifecycle.md §5](04-information-stores-and-lifecycle.md#5-harness-integration)).
 
 ---
 
