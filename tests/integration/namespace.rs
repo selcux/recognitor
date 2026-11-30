@@ -336,6 +336,38 @@ fn namespace_write_updates_hard_links_without_reporting_twice() {
     assert_eq!(fs::read(s.project.join("AGENTS.md")).unwrap(), expected);
 }
 
+#[cfg(windows)]
+#[test]
+fn namespace_write_keeps_a_symlink() {
+    let s = Scratch::new(&[("backend/index.md", "# Backend\n")]);
+    s.project_file("AGENTS.md", "shared\n");
+    if std::os::windows::fs::symlink_file(s.project.join("AGENTS.md"), s.project.join("CLAUDE.md")).is_err() {
+        return;
+    }
+    s.write_config(
+        "[namespace.claude]\nfiles = [\"CLAUDE.md\"]\n\
+         [namespace.agents]\nfiles = [\"AGENTS.md\"]\n",
+    );
+    let payload = stdout(&s.run(&["namespace", "backend"]));
+
+    let out = s.run(&["namespace", "write", "backend"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(
+        fs::symlink_metadata(s.project.join("CLAUDE.md"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(
+        fs::read(s.project.join("AGENTS.md")).unwrap(),
+        [
+            b"shared\n".as_slice(),
+            &recognitor::namespace_block::render_block("backend", payload.as_bytes())
+        ]
+        .concat()
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn namespace_write_keeps_a_symlink() {

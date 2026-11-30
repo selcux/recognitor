@@ -262,9 +262,14 @@ fn extra_arguments_exit_2() {
 #[test]
 fn config_get_and_set_ignore_harness_tables() {
     let s = Scratch::new();
-    fs::write(&s.config, "[harness.claude]\ndirectory = \"~/.claude\"\n").unwrap();
+    fs::write(
+        &s.config,
+        "[harness.claude]\ndirectory = \"~/.claude\"\n\n[namespace.agents]\nfiles = [\"AGENTS.md\"]\n",
+    )
+    .unwrap();
     let before = fs::read_to_string(&s.config).unwrap();
     assert!(before.contains("[harness.claude]"));
+    assert!(before.contains("[namespace.agents]"));
 
     let out = Command::new(env!("CARGO_BIN_EXE_recognitor"))
         .args(["config", "set", "vault.path"])
@@ -277,6 +282,7 @@ fn config_get_and_set_ignore_harness_tables() {
     assert!(out.status.success(), "{}", stderr(&out));
     let after = fs::read_to_string(&s.config).unwrap();
     assert!(after.contains("[harness.claude]"), "{after}");
+    assert!(after.contains("[namespace.agents]"), "{after}");
     assert!(after.contains("path"), "{after}");
 
     let out = Command::new(env!("CARGO_BIN_EXE_recognitor"))

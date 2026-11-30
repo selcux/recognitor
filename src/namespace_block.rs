@@ -156,6 +156,18 @@ mod tests {
     }
 
     #[test]
+    fn a_crlf_body_does_not_match_an_lf_payload() {
+        let crlf = String::from_utf8_lossy(PAYLOAD).replace('\n', "\r\n");
+        let stamp = sha256_hex(crlf.as_bytes());
+        let file =
+            format!("<!-- recognitor namespace=Project sha={stamp} -->\r\n{crlf}<!-- recognitor namespace end -->\r\n");
+        assert_eq!(
+            classify_bytes(file.as_bytes(), "Project", PAYLOAD),
+            FileState::OutOfDate
+        );
+    }
+
+    #[test]
     fn marker_detection_handles_bad_shapes_and_payload_lines() {
         assert!(has_marker_line(&render_block("Project", PAYLOAD)));
         assert!(!has_marker_line(b"no markers\n"));
