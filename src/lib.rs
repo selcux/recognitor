@@ -27,6 +27,7 @@ pub mod mcp;
 pub mod move_cli;
 pub mod move_note;
 pub mod namespace;
+pub mod namespace_config;
 pub mod outline;
 pub mod parse;
 pub mod paths;

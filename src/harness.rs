@@ -8,7 +8,7 @@
 
 use std::fs;
 use std::ops::Range;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use toml_edit::{DocumentMut, Table};
 
@@ -198,7 +198,7 @@ fn resolve_harness(config_path: &Path, home: Option<&Path>, draft: HarnessDraft)
         None => DEFAULT_FILES.iter().map(|s| (*s).to_string()).collect(),
         Some(list) if list.is_empty() => DEFAULT_FILES.iter().map(|s| (*s).to_string()).collect(),
         Some(list) => {
-            validate_files(config_path, &draft.name, &list)?;
+            validate_file_list(config_path, &format!("[harness.{}]", draft.name), &list)?;
             list
         }
     };
@@ -245,64 +245,52 @@ fn resolve_directory(config_path: &Path, home: Option<&Path>, name: &str, raw: &
     Ok(path)
 }
 
-fn validate_files(config_path: &Path, name: &str, files: &[String]) -> Result<()> {
+/// Validates one ordered relative file list and its repeat rule. `table` is shown in errors, for example
+/// `[harness.claude]` or `[namespace.agents]`.
+pub(crate) fn validate_file_list(config_path: &Path, table: &str, files: &[String]) -> Result<()> {
     let mut seen: Vec<String> = Vec::new();
     for entry in files {
         if entry.is_empty() {
+            return Err(bad_config(config_path, format!("{table}.files has an empty path")));
+        }
+        if is_absolute_file_path(entry) {
             return Err(bad_config(
                 config_path,
-                format!("[harness.{name}].files has an empty path"),
+                format!("{table}.files entry {entry:?} is absolute; use a relative path"),
             ));
         }
-        let path = Path::new(entry);
-        if path.is_absolute() {
+        if entry.split(['/', '\\']).any(|part| part == "..") {
             return Err(bad_config(
                 config_path,
-                format!("[harness.{name}].files entry {entry:?} is absolute; use a path inside the harness directory"),
+                format!("{table}.files entry {entry:?} has a .. component"),
             ));
-        }
-        for component in path.components() {
-            match component {
-                Component::ParentDir => {
-                    return Err(bad_config(
-                        config_path,
-                        format!("[harness.{name}].files entry {entry:?} has a .. component"),
-                    ));
-                }
-                Component::Normal(_) | Component::CurDir => {}
-                Component::RootDir | Component::Prefix(_) => {
-                    return Err(bad_config(
-                        config_path,
-                        format!(
-                            "[harness.{name}].files entry {entry:?} is absolute; use a path inside the harness directory"
-                        ),
-                    ));
-                }
-            }
         }
         let key = normalize_file_key(entry);
         if seen.iter().any(|s| s == &key) {
-            return Err(bad_config(
-                config_path,
-                format!("[harness.{name}].files repeats {entry:?}"),
-            ));
+            return Err(bad_config(config_path, format!("{table}.files repeats {entry:?}")));
         }
         seen.push(key);
     }
     Ok(())
 }
 
-/// Relative path key for the repeat check: `/` and `\` are the same, `.` components are dropped, case as written.
-fn normalize_file_key(entry: &str) -> String {
-    let path = Path::new(entry);
-    let parts: Vec<&str> = path
-        .components()
-        .filter_map(|c| match c {
-            Component::Normal(s) => s.to_str(),
-            _ => None,
-        })
-        .collect();
-    parts.join("/")
+/// A path that is absolute on any supported platform. Checked without asking the host OS, so a config written with
+/// `C:\...` or `\\server\...` is refused on Unix too.
+fn is_absolute_file_path(entry: &str) -> bool {
+    let bytes = entry.as_bytes();
+    Path::new(entry).is_absolute()
+        || entry.starts_with(['/', '\\'])
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+}
+
+/// Relative path key for the repeat check: `/` and `\` are the same, empty and `.` components are dropped, case as
+/// written.
+pub(crate) fn normalize_file_key(entry: &str) -> String {
+    entry
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 fn home_dir() -> Result<PathBuf> {
