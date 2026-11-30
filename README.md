@@ -243,13 +243,15 @@ relink(old: "ideas/Caching", new: "design/b/Caching", notes: ["ops/Runbook"])
 | Command | Does | State |
 | :--- | :--- | :--- |
 | `sync`, `rebuild` | Update the index, or build it again from scratch | ✅ |
-| `search`, `context`, `read`, `bootstrap [--list]` | Show exactly what the assistant sees | ✅ |
+| `search`, `context`, `read`, `bootstrap [--list]`, `namespace <ns>` | Show exactly what the assistant sees | ✅ |
 | `move` | Move a note and pick the links to fix, in one command | ✅ |
 | `relink` | Fix links after a move made outside Recognitor | ✅ |
 | `lint [--strict]` | Report case twins, missing entry points, type schema misses, and other problems. `--strict` fails on warnings too, for a pre-commit hook or CI | ✅ |
-| `doctor` | Check that each installed harness instruction file holds the current bootstrap payload | ✅ |
+| `doctor` | Check the bootstrap blocks in global harness files and the namespace blocks in the current project | ✅ |
 | `bootstrap write <harness>...` | Insert or replace the bootstrap block in each installed harness instruction file | ✅ |
 | `bootstrap remove <harness>...` | Strip the bootstrap block from each installed harness instruction file | ✅ |
+| `namespace write <ns>` | Insert or replace the namespace block in the current project's instruction files | ✅ |
+| `namespace remove` | Strip namespace blocks from the current project's instruction files | ✅ |
 | `mcp` | Serve the tools to one assistant session over stdio | ✅ |
 | `config get/set` | Read and change the config file | ✅ |
 | `ghosts [<link>]` | List links to missing notes, with a hint where a moved note went. With a link: the notes that hold it, and the `relink` command when there is a hint | ✅ |
@@ -284,8 +286,9 @@ relink(old: "ideas/Caching", new: "design/b/Caching", notes: ["ops/Runbook"])
 
    To serve a vault other than the configured one, add `"--vault", "/path/to/vault"` to `args`, or set `RECOGNITOR_VAULT` in the entry's environment.
 
-4. **Write the bootstrap into your harness files.** The default config file lists the four common harnesses,
-   with the directory each tool reads and the instruction file inside it:
+4. **Write the bootstrap into your harness files.** Create the config file from `config.example.toml` if you do
+   not have one. The example lists the four common harnesses, with the directory each tool reads and the
+   instruction file inside it:
 
    ```toml
    [harness.claude]
@@ -303,8 +306,9 @@ relink(old: "ideas/Caching", new: "design/b/Caching", notes: ["ops/Runbook"])
    ```
 
    Adjust or remove the tables you do not use. `files` omitted means `AGENTS.md`. The config file sits in the
-   per-user local config folder (`%LOCALAPPDATA%\recognitor\config\config.toml` on Windows). Then put the current
-   payload in each file, and check the result:
+   per-user local config folder (`%LOCALAPPDATA%\recognitor\config\config.toml` on Windows). Commands that read
+   these tables need the file; a missing file is an error that points to `config.example.toml`. Then put the
+   current payload in each file, and check the result:
 
    ```bash
    recognitor bootstrap write claude codex
@@ -319,11 +323,35 @@ relink(old: "ideas/Caching", new: "design/b/Caching", notes: ["ops/Runbook"])
 
    A client that cannot take the block can be told to call `load_bootstrap()` at session start instead.
 
-5. **Load the project's entry note at session start.** In the project's `AGENTS.md`, add:
+5. **Write the project's entry note into its instruction files.** Run this from the project root, using the
+   vault namespace that describes the project:
+
+   ```bash
+   recognitor namespace write my-project
+   ```
+
+   The example config defines the common project groups:
+
+   ```toml
+   [namespace.claude]
+   files = ["CLAUDE.local.md", "CLAUDE.md"]
+
+   [namespace.agents]
+   files = ["AGENTS.override.md", "AGENTS.md"]
+
+   [namespace.gemini]
+   files = ["GEMINI.md"]
+   ```
+
+   `write` updates the first file that exists in each group. A local or override file wins over its shared file.
+   `namespace remove` strips the blocks again. A project file that cannot hold a block can keep this instruction
+   instead:
 
    ```markdown
    Session start: call `load_namespace('<namespace name>')`.
    ```
+
+   A session-start hook can run `recognitor namespace '<namespace name>'` and add the output to context.
 
 On Windows, a running server keeps the binary open. Disconnect the server in your client first, then reinstall.
 
@@ -334,11 +362,13 @@ recognitor search "auth tokens" --ns backend
 recognitor context "Auth Flow"
 recognitor read "Auth Flow" --section "Observations"
 recognitor bootstrap --list
+recognitor namespace recognitor
 recognitor move ideas/Caching design/b/Caching
 recognitor relink ideas/Caching design/b/Caching ops/Runbook
 recognitor lint --strict
 recognitor doctor
 recognitor bootstrap write claude codex
+recognitor namespace write recognitor
 recognitor ghosts
 ```
 
@@ -352,7 +382,13 @@ To strip the bootstrap block from the harness files:
 recognitor bootstrap remove claude codex
 ```
 
-It deletes the block and leaves the rest of each file unchanged. It prints `Removed:` and one line per modified file. A file with no block is left alone. The `[harness.*]` tables stay in the config; delete them by hand when you no longer use those tools. The command does not need the vault.
+To strip namespace blocks from the current project:
+
+```bash
+recognitor namespace remove
+```
+
+Each command deletes complete blocks and leaves the rest of each file unchanged. They print `Removed:` and one line per modified file. A file with no block is left alone. The `[harness.*]` and `[namespace.*]` tables stay in the config; delete them by hand when you no longer use them. `bootstrap remove` and `namespace remove` do not need the vault.
 
 ## Status
 
@@ -360,7 +396,7 @@ It deletes the block and leaves the rest of each file unchanged. It prints `Remo
 | :--- | :--- |
 | Read tools and the MCP server | ✅ Built and tested |
 | Write tools | ✅ Built and tested |
-| CLI `lint`, `doctor`, `bootstrap write`, `bootstrap remove`, `ghosts` | ✅ Built and tested |
+| CLI `lint`, `doctor`, `bootstrap write`, `bootstrap remove`, `namespace write`, `namespace remove`, `ghosts` | ✅ Built and tested |
 | CLI `trash empty` | ✅ Built and tested |
 | Search ranking | ✅ Verified at 98% recall@5 with the retrieval benchmark |
 | 100× scale & latency | ✅ Verified: 10k notes, 100k observations, 20k edges (p95: 8.1s rebuild, 32ms sweep, 6ms search) |
