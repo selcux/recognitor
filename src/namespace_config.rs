@@ -9,6 +9,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use same_file::Handle;
 use toml_edit::DocumentMut;
 
 use crate::error::{Error, Result};
@@ -26,8 +27,11 @@ pub struct NamespaceGroup {
 /// One existing instruction file in the current project, in discovery order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
-    /// Absolute path derived from the current working directory.
+    /// Absolute path derived from the current working directory. This is the path shown to the user.
     pub path: PathBuf,
+    /// Resolved paths to read and replace. A symlink contributes its target name; hard-link aliases contribute every
+    /// name, because replacing one hard link would leave the others with the old bytes.
+    pub targets: Vec<PathBuf>,
     /// Relative path as written in the config.
     pub file: String,
     /// Index into the namespace groups, or `None` for a custom harness file.
@@ -128,17 +132,39 @@ fn groups_from_document(config_path: &Path, doc: &DocumentMut) -> Result<Vec<Nam
 /// A namespace group's first existing file is selected for `write`. Every existing custom harness path is selected.
 /// `remove` and `doctor` inspect every candidate.
 pub fn discover(cwd: &Path, groups: &[NamespaceGroup], harnesses: &[Harness]) -> Result<Discovery> {
-    let mut candidates = Vec::new();
+    let mut candidates: Vec<Candidate> = Vec::new();
+    let mut seen: Vec<(Handle, usize)> = Vec::new();
     let mut selected = Vec::new();
 
     for (index, group) in groups.iter().enumerate() {
         let mut first = true;
         for (priority, file) in group.files.iter().enumerate() {
-            if !push_existing(cwd, file, Some(index), priority, &mut candidates)? {
+            let Some((path, target, handle)) = existing(cwd, file)? else {
                 continue;
-            }
+            };
+            let candidate = match seen.iter().find(|(seen, _)| seen == &handle) {
+                Some((_, candidate)) => {
+                    let candidate = *candidate;
+                    if !candidates[candidate].targets.contains(&target) {
+                        candidates[candidate].targets.push(target);
+                    }
+                    candidate
+                }
+                None => {
+                    candidates.push(Candidate {
+                        path,
+                        targets: vec![target],
+                        file: file.clone(),
+                        group: Some(index),
+                        priority,
+                    });
+                    let candidate = candidates.len() - 1;
+                    seen.push((handle, candidate));
+                    candidate
+                }
+            };
             if first {
-                selected.push(candidates.len() - 1);
+                push_selected(&mut selected, candidate);
                 first = false;
             }
         }
@@ -156,26 +182,49 @@ pub fn discover(cwd: &Path, groups: &[NamespaceGroup], harnesses: &[Harness]) ->
                 continue;
             }
             custom_seen.push(key);
-            if push_existing(cwd, file, None, 0, &mut candidates)? {
-                selected.push(candidates.len() - 1);
-            }
+            let Some((path, target, handle)) = existing(cwd, file)? else {
+                continue;
+            };
+            let candidate = match seen.iter().find(|(seen, _)| seen == &handle) {
+                Some((_, candidate)) => {
+                    let candidate = *candidate;
+                    if !candidates[candidate].targets.contains(&target) {
+                        candidates[candidate].targets.push(target);
+                    }
+                    candidate
+                }
+                None => {
+                    candidates.push(Candidate {
+                        path,
+                        targets: vec![target],
+                        file: file.clone(),
+                        group: None,
+                        priority: 0,
+                    });
+                    let candidate = candidates.len() - 1;
+                    seen.push((handle, candidate));
+                    candidate
+                }
+            };
+            push_selected(&mut selected, candidate);
         }
     }
 
     Ok(Discovery { candidates, selected })
 }
 
-fn push_existing(
-    cwd: &Path,
-    file: &str,
-    group: Option<usize>,
-    priority: usize,
-    candidates: &mut Vec<Candidate>,
-) -> Result<bool> {
+fn push_selected(selected: &mut Vec<usize>, candidate: usize) {
+    if !selected.contains(&candidate) {
+        selected.push(candidate);
+    }
+}
+
+/// The alias path, resolved write target, and file identity of an existing regular file.
+fn existing(cwd: &Path, file: &str) -> Result<Option<(PathBuf, PathBuf, Handle)>> {
     let path = cwd.join(file);
     let meta = match fs::metadata(&path) {
         Ok(meta) => meta,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(Error::io(&path, e)),
     };
     if !meta.is_file() {
@@ -184,13 +233,9 @@ fn push_existing(
             message: "is not a regular file; expected an instruction file".to_string(),
         });
     }
-    candidates.push(Candidate {
-        path,
-        file: file.to_string(),
-        group,
-        priority,
-    });
-    Ok(true)
+    let target = fs::canonicalize(&path).map_err(|e| Error::io(&path, e))?;
+    let handle = Handle::from_path(&target).map_err(|e| Error::io(&path, e))?;
+    Ok(Some((path, target, handle)))
 }
 
 #[cfg(test)]
@@ -358,6 +403,64 @@ mod tests {
                 .map(|&i| discovery.candidates[i].file.as_str())
                 .collect::<Vec<_>>(),
             ["AGENTS.md", "MY_AGENT.md"]
+        );
+    }
+
+    #[test]
+    fn hard_links_are_one_candidate_and_one_selected_write() {
+        let t = Temp::new();
+        fs::write(t.cwd.join("AGENTS.md"), "shared\n").unwrap();
+        fs::hard_link(t.cwd.join("AGENTS.md"), t.cwd.join("CLAUDE.md")).unwrap();
+        let groups = [
+            NamespaceGroup {
+                name: "claude".into(),
+                files: vec!["CLAUDE.md".into()],
+            },
+            NamespaceGroup {
+                name: "agents".into(),
+                files: vec!["AGENTS.md".into()],
+            },
+        ];
+        let discovery = discover(&t.cwd, &groups, &[]).unwrap();
+        assert_eq!(discovery.candidates.len(), 1, "{:?}", discovery.candidates);
+        assert_eq!(discovery.selected, [0]);
+        assert_eq!(discovery.candidates[0].path, t.cwd.join("CLAUDE.md"));
+        assert_eq!(
+            discovery.candidates[0].targets,
+            [
+                fs::canonicalize(t.cwd.join("CLAUDE.md")).unwrap(),
+                fs::canonicalize(t.cwd.join("AGENTS.md")).unwrap()
+            ]
+        );
+    }
+
+    #[test]
+    fn a_symlink_is_one_candidate_that_writes_its_target() {
+        let t = Temp::new();
+        fs::write(t.cwd.join("AGENTS.md"), "shared\n").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("AGENTS.md", t.cwd.join("CLAUDE.md")).unwrap();
+        #[cfg(windows)]
+        if std::os::windows::fs::symlink_file(t.cwd.join("AGENTS.md"), t.cwd.join("CLAUDE.md")).is_err() {
+            return;
+        }
+        let groups = [
+            NamespaceGroup {
+                name: "claude".into(),
+                files: vec!["CLAUDE.md".into()],
+            },
+            NamespaceGroup {
+                name: "agents".into(),
+                files: vec!["AGENTS.md".into()],
+            },
+        ];
+        let discovery = discover(&t.cwd, &groups, &[]).unwrap();
+        assert_eq!(discovery.candidates.len(), 1);
+        assert_eq!(discovery.selected, [0]);
+        assert_eq!(discovery.candidates[0].path, t.cwd.join("CLAUDE.md"));
+        assert_eq!(
+            discovery.candidates[0].targets,
+            [fs::canonicalize(t.cwd.join("AGENTS.md")).unwrap()]
         );
     }
 
