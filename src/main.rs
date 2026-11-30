@@ -33,6 +33,7 @@ const USAGE: &str = "usage: recognitor sync|rebuild [--report] [--vault <path>]
        recognitor bootstrap write <harness>... [--vault <path>]
        recognitor bootstrap remove <harness>...
        recognitor namespace <ns> [--vault <path>]
+       recognitor namespace write <ns> [--vault <path>]
        recognitor move <note> <new_path> [--relink all|none|ask] [--vault <path>]
        recognitor relink <old> <new> <note>... [--vault <path>]
        recognitor lint [--strict] [--vault <path>]
@@ -55,6 +56,7 @@ commands:
   bootstrap remove <harness>...
                             strip the bootstrap block from each installed harness instruction file
   namespace <ns>            print a namespace's entry payload, as load_namespace returns it
+  namespace write <ns>      insert or replace the namespace block in the current project's instruction files
   move <note> <new_path>    move or rename a note, then ask which linking notes to relink; new_path is from the vault root
   relink <old> <new> <note>...
                             rewrite the links to a moved note in the notes given; old is its id before the move
@@ -125,6 +127,9 @@ enum Command {
         harnesses: Vec<String>,
     },
     Namespace {
+        ns: String,
+    },
+    NamespaceWrite {
         ns: String,
     },
     Move {
@@ -255,6 +260,10 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Option<Args>, String
             return Err("bootstrap remove needs at least one harness".to_string());
         }
         ("namespace", []) => return Err("namespace needs a namespace".to_string()),
+        ("namespace", [sub]) if sub == "write" => {
+            return Err("namespace write needs a namespace".to_string());
+        }
+        ("namespace", [sub, ns]) if sub == "write" => Command::NamespaceWrite { ns: ns.clone() },
         ("namespace", [ns]) => Command::Namespace { ns: ns.clone() },
         ("namespace", [_, extra, ..]) => return Err(format!("unexpected argument: {extra}")),
         ("move", [note, new_path]) => Command::Move {
@@ -326,6 +335,7 @@ fn run(args: &Args) -> recognitor::Result<String> {
         Command::TrashEmpty => return run_trash_empty(args),
         Command::BootstrapWrite { harnesses } => return run_bootstrap_write(args, harnesses),
         Command::BootstrapRemove { harnesses } => return run_bootstrap_remove(harnesses),
+        Command::NamespaceWrite { ns } => return run_namespace_write(args, ns),
         other => other,
     };
     let (mut index, config_file) = open_index(args)?;
@@ -356,6 +366,7 @@ fn run(args: &Args) -> recognitor::Result<String> {
             Ok(bootstrap.render(max_tokens))
         }
         Command::Namespace { ns } => Ok(index.load_namespace(ns)?),
+        Command::NamespaceWrite { .. } => Ok(String::new()),
         Command::Move { note, new_path, relink } => {
             let max_tokens = config::read_max_tokens(&config_file)?.unwrap_or(READ_DEFAULT_MAX_TOKENS);
             run_move(&mut index, args.vault.as_deref(), note, new_path, *relink, max_tokens)
@@ -449,6 +460,29 @@ fn run_bootstrap_remove(names: &[String]) -> recognitor::Result<String> {
         out.push_str(&format!("{}: {}\n", target.harness, target.path.display()));
     }
     Ok(out)
+}
+
+/// `recognitor namespace write <ns>`: require the config, discover the current project's instruction files, and check
+/// every selected file before opening the vault. Lower-priority blocks are warnings, not preflight failures.
+fn run_namespace_write(args: &Args, ns: &str) -> recognitor::Result<String> {
+    let config_file = config::config_path()?;
+    let groups = recognitor::namespace_config::load_groups(&config_file)?;
+    let harnesses = recognitor::harness::load_harnesses(&config_file)?;
+    let cwd = std::env::current_dir().map_err(|source| Error::Io {
+        path: PathBuf::from("<current directory>"),
+        source,
+    })?;
+    let discovery = recognitor::namespace_config::discover(&cwd, &groups, &harnesses)?;
+    let prepared = recognitor::namespace_write::prepare(&cwd, &discovery)?;
+    let (mut index, _) = open_index(args)?;
+    let report = recognitor::namespace_write::write(&mut index, &prepared, ns)?;
+    for path in &report.warnings {
+        eprintln!(
+            "warning: {} also holds a namespace block; the project may load it twice",
+            path.display()
+        );
+    }
+    Ok(report.render())
 }
 
 /// `recognitor doctor`: parse the harness table and stat directories first (so a bad table or a non-directory never

@@ -40,6 +40,11 @@ pub enum Error {
     /// The compiled bootstrap payload contains a marker line, so a block built from it could not be read back.
     /// Nothing was changed.
     PayloadHasMarker,
+    /// The compiled namespace payload contains a marker line, so a block built from it could not be read back.
+    /// Nothing was changed.
+    NamespacePayloadHasMarker,
+    /// No project instruction file exists in the current directory. Holds that directory.
+    NoProjectInstruction { cwd: PathBuf },
     /// A search query with no words in it (doc 07 §4, "Query text").
     EmptyQuery,
     /// A note named in a tool call matches no note (doc 07 §6.3). Holds the name as given.
@@ -145,6 +150,15 @@ impl fmt::Display for Error {
             Error::PayloadHasMarker => {
                 write!(f, "the bootstrap payload contains a marker line; no file was changed")
             }
+            Error::NamespacePayloadHasMarker => {
+                write!(f, "the namespace payload contains a marker line; no file was changed")
+            }
+            Error::NoProjectInstruction { cwd } => write!(
+                f,
+                "{}: no project instruction file found. Add a [namespace.<name>] table from {}.",
+                cwd.display(),
+                crate::config::CONFIG_EXAMPLE_URL
+            ),
             // Doc 07 §4 "Query text": a query with no words left is refused with an error that says so.
             Error::EmptyQuery => write!(f, "the search query is empty: give at least one word to search for"),
             Error::NoBootstrap => write!(f, "bootstrap/index.md not found. Run `recognitor lint`."),
@@ -219,6 +233,8 @@ impl std::error::Error for Error {
             | Error::UnknownHarness { .. }
             | Error::InstructionFile { .. }
             | Error::PayloadHasMarker
+            | Error::NamespacePayloadHasMarker
+            | Error::NoProjectInstruction { .. }
             | Error::ForeignDatabase(_)
             | Error::VaultMismatch { .. } => None,
         }

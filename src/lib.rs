@@ -30,6 +30,7 @@ pub mod move_note;
 pub mod namespace;
 pub mod namespace_block;
 pub mod namespace_config;
+pub mod namespace_write;
 pub mod outline;
 pub mod parse;
 pub mod paths;
