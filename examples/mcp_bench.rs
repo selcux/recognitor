@@ -237,7 +237,7 @@ fn calls(args: &Args, namespaces: &[String]) -> Vec<Call> {
             label: format!("load_namespace {ns:?}"),
             tool: "load_namespace",
             arguments: json!({"ns": ns}),
-            cli: None,
+            cli: Some(vec!["namespace".to_string(), ns.clone()]),
         });
     }
     out
