@@ -16,6 +16,7 @@ mod integration {
     mod mcp;
     mod move_cli;
     mod move_note;
+    mod namespace;
     mod read;
     mod relink;
     mod search;

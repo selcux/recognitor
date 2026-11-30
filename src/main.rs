@@ -6,8 +6,8 @@
 //! `recognitor` CLI: a thin layer over the library. Commands are defined in doc 07 §12.
 //!
 //! Built so far: `sync`, `rebuild`, `search`, `context`, `read`, `bootstrap`, `bootstrap write`, `bootstrap remove`,
-//! `move`, `relink`, `lint`, `doctor`, `ghosts`, `trash empty`, `mcp` and `config get/set`. The vault comes from
-//! `--vault`, else `RECOGNITOR_VAULT`, else `vault.path` in the config file (doc 07 §12, "Which vault").
+//! `namespace`, `move`, `relink`, `lint`, `doctor`, `ghosts`, `trash empty`, `mcp` and `config get/set`. The vault comes
+//! from `--vault`, else `RECOGNITOR_VAULT`, else `vault.path` in the config file (doc 07 §12, "Which vault").
 //!
 //! `move` is the one command that talks to the user (doc 07 §6.1): it moves the note, prints the broken links, asks which
 //! linking notes to relink, and relinks them. The write lock is never held while it waits for the answer: the move
@@ -32,6 +32,7 @@ const USAGE: &str = "usage: recognitor sync|rebuild [--report] [--vault <path>]
        recognitor bootstrap [--list] [--vault <path>]
        recognitor bootstrap write <harness>... [--vault <path>]
        recognitor bootstrap remove <harness>...
+       recognitor namespace <ns> [--vault <path>]
        recognitor move <note> <new_path> [--relink all|none|ask] [--vault <path>]
        recognitor relink <old> <new> <note>... [--vault <path>]
        recognitor lint [--strict] [--vault <path>]
@@ -53,6 +54,7 @@ commands:
                             insert or replace the bootstrap block in each installed harness instruction file
   bootstrap remove <harness>...
                             strip the bootstrap block from each installed harness instruction file
+  namespace <ns>            print a namespace's entry payload, as load_namespace returns it
   move <note> <new_path>    move or rename a note, then ask which linking notes to relink; new_path is from the vault root
   relink <old> <new> <note>...
                             rewrite the links to a moved note in the notes given; old is its id before the move
@@ -121,6 +123,9 @@ enum Command {
     },
     BootstrapRemove {
         harnesses: Vec<String>,
+    },
+    Namespace {
+        ns: String,
     },
     Move {
         note: String,
@@ -249,6 +254,9 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Option<Args>, String
         ("bootstrap", [sub, ..]) if sub == "remove" => {
             return Err("bootstrap remove needs at least one harness".to_string());
         }
+        ("namespace", []) => return Err("namespace needs a namespace".to_string()),
+        ("namespace", [ns]) => Command::Namespace { ns: ns.clone() },
+        ("namespace", [_, extra, ..]) => return Err(format!("unexpected argument: {extra}")),
         ("move", [note, new_path]) => Command::Move {
             note: note.clone(),
             new_path: new_path.clone(),
@@ -347,6 +355,7 @@ fn run(args: &Args) -> recognitor::Result<String> {
             let max_tokens = config::bootstrap_max_tokens(&config_file)?.unwrap_or(DEFAULT_MAX_TOKENS);
             Ok(bootstrap.render(max_tokens))
         }
+        Command::Namespace { ns } => Ok(index.load_namespace(ns)?),
         Command::Move { note, new_path, relink } => {
             let max_tokens = config::read_max_tokens(&config_file)?.unwrap_or(READ_DEFAULT_MAX_TOKENS);
             run_move(&mut index, args.vault.as_deref(), note, new_path, *relink, max_tokens)

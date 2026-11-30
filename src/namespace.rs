@@ -33,11 +33,25 @@ fn no_index_line(ns: &str) -> String {
     format!("No index.md in \"{ns}\". Its notes:")
 }
 
+/// A loaded namespace entry: the text of `load_namespace(ns)` and the namespace as its folder is spelled on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Payload {
+    /// Canonical namespace spelling, from the folder on disk.
+    pub ns: String,
+    /// The Markdown payload `load_namespace` returns.
+    pub text: String,
+}
+
 /// The text of `load_namespace(ns)`, without the sweep.
 ///
 /// Fails with [`Error::BootstrapNotANamespace`] for `bootstrap` (doc 07 §1.1: refused, and the error points to
 /// `load_bootstrap`).
 pub fn load(conn: &Connection, ns: &str) -> Result<String> {
+    payload(conn, ns).map(|payload| payload.text)
+}
+
+/// The text of `load_namespace(ns)` with the namespace's canonical spelling, without the sweep.
+pub fn payload(conn: &Connection, ns: &str) -> Result<Payload> {
     // Doc 07 §3, "No nested namespaces": a namespace is a top-level folder, so a name with a `/` is no namespace.
     // This runs before the doc 05 §3.2 query, which would match a nested `<ns>/index` note.
     if ns.contains('/') {
@@ -70,7 +84,9 @@ pub fn load(conn: &Connection, ns: &str) -> Result<String> {
         } else {
             format!("# {title}\n\n{body}")
         };
-        return Ok(format!("{note}\n\n{}\n", pass_line(folder_spelling(&path))));
+        let ns = folder_spelling(&path).to_string();
+        let text = format!("{note}\n\n{}\n", pass_line(&ns));
+        return Ok(Payload { ns, text });
     }
     // Doc 07 §3, "No index.md": a normal result. At most one search page of notes (doc 07 §4.2), sorted by id
     // ignoring case (keys are lowercase ids), a closing line when more exist.
@@ -111,14 +127,14 @@ pub fn load(conn: &Connection, ns: &str) -> Result<String> {
         }
     }
     let spelled = spelled.unwrap_or_else(|| ns.to_string());
-    let mut out = format!("{}\n{list}", no_index_line(&spelled));
+    let mut text = format!("{}\n{list}", no_index_line(&spelled));
     if total > LIST_SIZE {
-        out.push_str(&format!(
+        text.push_str(&format!(
             "{} more. Search with ns: \"{spelled}\" to find them.\n",
             total - LIST_SIZE
         ));
     }
-    Ok(out)
+    Ok(Payload { ns: spelled, text })
 }
 
 /// Every namespace but the bootstrap, each spelled as its folder is on disk, sorted by name ignoring case (doc 07 §3,
@@ -137,7 +153,12 @@ fn namespaces(conn: &Connection) -> Result<Vec<String>> {
 impl Index {
     /// `load_namespace`: the stale-gated sweep (doc 02 §4), then the entry note of the namespace (doc 07 §3).
     pub fn load_namespace(&mut self, ns: &str) -> Result<String> {
+        self.namespace_payload(ns).map(|payload| payload.text)
+    }
+
+    /// [`Index::load_namespace`] with the namespace's canonical spelling, for the CLI and namespace blocks.
+    pub fn namespace_payload(&mut self, ns: &str) -> Result<Payload> {
         self.sync_if_stale(SweepOptions::default())?;
-        load(self.connection(), ns)
+        payload(self.connection(), ns)
     }
 }

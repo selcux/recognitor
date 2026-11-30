@@ -934,6 +934,7 @@ fn load_namespace_returns_the_entry_note_and_the_hint_line() {
     let text = server.ok("load_namespace", json!({"ns": "backend"}));
     assert!(text.contains("Start here."), "{text}");
     assert!(text.ends_with("Pass ns: \"backend\" to search.\n"), "{text}");
+    assert_eq!(v.cli_text(&["namespace", "backend"]), text);
     // The hint is the tool's: the file never holds it.
     let file = fs::read_to_string(v.root.join("backend/index.md")).unwrap();
     assert!(!file.contains("Pass ns"));
