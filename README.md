@@ -317,8 +317,9 @@ relink(old: "ideas/Caching", new: "design/b/Caching", notes: ["ops/Runbook"])
 
    `bootstrap write` appends the payload between two marker lines, or replaces the block when the notes have
    changed, so the harness reads the bootstrap as part of its own instructions. A harness whose directory does
-   not exist is skipped, so install the tool first. `doctor` prints one line per harness and, when a file is
-   stale, the `bootstrap write` command that fixes it. Run `bootstrap write` again after editing the notes in
+   not exist is skipped, so install the tool first. `doctor` prints one line per bootstrap or namespace block.
+   When a bootstrap file is stale it prints the `bootstrap write` command that fixes it; namespace rows use the
+   marks explained in the interface contract. Run `bootstrap write` again after editing the notes in
    `bootstrap/`.
 
    A client that cannot take the block can be told to call `load_bootstrap()` at session start instead.
