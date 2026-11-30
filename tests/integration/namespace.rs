@@ -50,6 +50,12 @@ impl Scratch {
         fs::write(path, text).unwrap();
     }
 
+    fn vault_file(&self, name: &str, text: &str) {
+        let path = self.vault.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
     fn command(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_recognitor"));
         command
@@ -427,6 +433,82 @@ fn namespace_remove_without_a_candidate_fails_before_the_vault() {
         stderr(&out).contains("no project instruction file found"),
         "{}",
         stderr(&out)
+    );
+}
+
+#[test]
+fn doctor_is_silent_for_project_files_without_namespace_markers() {
+    let s = Scratch::new(&[("backend/index.md", "# Backend\n")]);
+    s.vault_file("bootstrap/index.md", "# Bootstrap\n");
+    s.project_file("AGENTS.md", "mine\n");
+    s.write_config("[namespace.agents]\nfiles = [\"AGENTS.md\"]\n");
+
+    let out = s.run(&["doctor"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(stdout(&out), "");
+    assert_eq!(stderr(&out), "");
+}
+
+#[test]
+fn doctor_reports_an_up_to_date_namespace_block() {
+    let s = Scratch::new(&[("backend/index.md", "# Backend\n")]);
+    s.vault_file("bootstrap/index.md", "# Bootstrap\n");
+    let payload = stdout(&s.run(&["namespace", "backend"]));
+    let block = recognitor::namespace_block::render_block("backend", payload.as_bytes());
+    s.project_file("AGENTS.md", "");
+    fs::write(s.project.join("AGENTS.md"), &block).unwrap();
+    s.write_config("[namespace.agents]\nfiles = [\"AGENTS.md\"]\n");
+
+    let out = s.run(&["doctor"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(stdout(&out), "namespace backend AGENTS.md +\n");
+    assert_eq!(stderr(&out), "");
+}
+
+#[test]
+fn doctor_reports_stale_malformed_and_unavailable_namespaces_and_keeps_going() {
+    let s = Scratch::new(&[("backend/index.md", "# Backend\n")]);
+    s.vault_file("bootstrap/index.md", "# Bootstrap\n");
+    s.project_file("MALFORMED.md", "<!-- recognitor namespace end -->\n");
+    let gone = recognitor::namespace_block::render_block("gone", b"old\n");
+    s.project_file("GONE.md", "");
+    fs::write(s.project.join("GONE.md"), &gone).unwrap();
+    let stale = recognitor::namespace_block::render_block("backend", b"old\n");
+    s.project_file("STALE.md", "");
+    fs::write(s.project.join("STALE.md"), &stale).unwrap();
+    s.write_config(
+        "[namespace.malformed]\nfiles = [\"MALFORMED.md\"]\n\
+         [namespace.gone]\nfiles = [\"GONE.md\"]\n\
+         [namespace.stale]\nfiles = [\"STALE.md\"]\n",
+    );
+
+    let out = s.run(&["doctor"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert_eq!(
+        stdout(&out),
+        "namespace MALFORMED.md ?\nnamespace gone GONE.md \u{00d7}\nnamespace backend STALE.md \u{2191}\n"
+    );
+    assert_eq!(stderr(&out), "");
+}
+
+#[test]
+fn doctor_checks_lower_priority_namespace_files_too() {
+    let s = Scratch::new(&[("backend/index.md", "# Backend\n")]);
+    s.vault_file("bootstrap/index.md", "# Bootstrap\n");
+    let payload = stdout(&s.run(&["namespace", "backend"]));
+    let current = recognitor::namespace_block::render_block("backend", payload.as_bytes());
+    let stale = recognitor::namespace_block::render_block("backend", b"old\n");
+    s.project_file("AGENTS.override.md", "");
+    fs::write(s.project.join("AGENTS.override.md"), &current).unwrap();
+    s.project_file("AGENTS.md", "");
+    fs::write(s.project.join("AGENTS.md"), &stale).unwrap();
+    s.write_config("[namespace.agents]\nfiles = [\"AGENTS.override.md\", \"AGENTS.md\"]\n");
+
+    let out = s.run(&["doctor"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert_eq!(
+        stdout(&out),
+        "namespace backend AGENTS.override.md +\nnamespace backend AGENTS.md \u{2191}\n"
     );
 }
 

@@ -511,17 +511,24 @@ fn run_namespace_remove() -> recognitor::Result<String> {
 /// (provisional; see `doctor` module).
 fn run_doctor(args: &Args) -> recognitor::Result<(String, ExitCode)> {
     let config_file = config::config_path()?;
+    let groups = recognitor::namespace_config::load_groups(&config_file)?;
     let harnesses = recognitor::harness::load_harnesses(&config_file)?;
     let installed = recognitor::harness::installed_files(&harnesses)?;
+    let cwd = std::env::current_dir().map_err(|source| Error::Io {
+        path: PathBuf::from("<current directory>"),
+        source,
+    })?;
+    let discovery = recognitor::namespace_config::discover(&cwd, &groups, &harnesses)?;
     let (mut index, _) = open_index(args)?;
     let max_tokens = config::bootstrap_max_tokens(&config_file)?.unwrap_or(DEFAULT_MAX_TOKENS);
-    let report = recognitor::doctor::doctor(&mut index, &installed, max_tokens)?;
-    let code = if report.failed() {
+    let bootstrap = recognitor::doctor::doctor(&mut index, &installed, max_tokens)?;
+    let project = recognitor::namespace_doctor::doctor(&mut index, &discovery)?;
+    let code = if bootstrap.failed() || project.failed() {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
     };
-    Ok((report.render(), code))
+    Ok((format!("{}{}", bootstrap.render(), project.render()), code))
 }
 
 /// `recognitor move` (doc 07 §6.1, "CLI"): the checksum of the note as it is now, `move_note`, the broken links, the
