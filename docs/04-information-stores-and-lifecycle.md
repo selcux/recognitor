@@ -159,7 +159,7 @@ A rule stored in both places drifts, and the two copies eventually conflict. A b
 
 ### 5.3 The bootstrap block
 
-`recognitor doctor` is the read-only check that each installed harness instruction file holds the current bootstrap payload. `recognitor bootstrap write <harness>...` is the fix: it inserts the block, or replaces it when the bytes differ. `recognitor bootstrap remove <harness>...` strips the block again. The report lines and exit codes are [07-interface-contracts.md §12.5](07-interface-contracts.md#125-doctor); the write command and its checks are [§12.6](07-interface-contracts.md#126-bootstrap-write-harness) there, and remove is [§12.7](07-interface-contracts.md#127-bootstrap-remove-harness).
+`recognitor doctor` is the read-only check of the blocks in harness and project instruction files. This section describes its bootstrap part; the namespace part is §5.4. For the bootstrap, `recognitor bootstrap write <harness>...` is the fix: it inserts the block, or replaces it when the bytes differ. `recognitor bootstrap remove <harness>...` strips the block again. The report lines and exit codes are [07-interface-contracts.md §12.5](07-interface-contracts.md#125-doctor); the write command and its checks are [§12.6](07-interface-contracts.md#126-bootstrap-write-harness) there, and remove is [§12.7](07-interface-contracts.md#127-bootstrap-remove-harness).
 
 The block is two lines around the text `recognitor bootstrap` prints. That text is the payload of §2.2, and the budget warning when the estimate is over `bootstrap.max_tokens`.
 
@@ -181,11 +181,11 @@ A marker is a whole line. One trailing carriage return is stripped before the li
 - **Any other arrangement** (one of the two lines, the end before the start, or more than one of either): `misconfigured`.
 - **The named file is not on disk:** `missing`.
 
-For a missing block or an out-of-date block, `doctor` suggests `recognitor bootstrap write <harness>`, with the harness names separated by spaces so the printed command runs. A misconfigured file is reported as misconfigured, with no suggestion. The file stays as it is until someone fixes it by hand. `doctor` still lists the other harnesses. A missing file is reported the same way: listed, no suggestion, and the other files still follow.
+For a missing bootstrap block or an out-of-date bootstrap block, `doctor` suggests `recognitor bootstrap write <harness>`, with the harness names separated by spaces so the printed command runs. A misconfigured file is reported as misconfigured, with no suggestion. The file stays as it is until someone fixes it by hand. `doctor` still lists the other harnesses. A missing file is reported the same way: listed, no suggestion, and the other files still follow.
 
 A harness whose directory is absent is not installed. `doctor`, `write`, and `remove` skip it, do not create the directory, and do not treat the absence as an error.
 
-`doctor`, `write`, and `remove` read the `[harness.<name>]` tables in the config file and nothing else. A command that needs declarations treats a missing config file as an error and stops before the vault or an edit. The error points to `config.example.toml` in the repository. An existing empty file declares no harness. The file is not rewritten. `files` omitted or `[]` means `AGENTS.md` in that directory. A table with no `directory` is an error.
+`bootstrap write` and `bootstrap remove` read the `[harness.<name>]` tables. `doctor` reads those tables and the `[namespace.<name>]` tables in §5.4. A command that needs declarations treats a missing config file as an error and stops before the vault or an edit. The error points to `config.example.toml` in the repository. An existing empty file declares no harness. The file is not rewritten. `files` omitted or `[]` means `AGENTS.md` in that directory. A table with no `directory` is an error.
 
 One config that names the four common tools:
 
