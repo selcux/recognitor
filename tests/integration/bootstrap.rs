@@ -172,8 +172,8 @@ fn switching_persona_means_editing_one_link() {
         &note("Style", "## Relations\n- has_part [[Critic]]\n"),
     );
     let ids_now: Vec<String> = v.walk().notes.iter().map(|n| n.id.clone()).collect();
-    assert!(ids_now.contains(&"bootstrap/behavior/personas/Critic".to_string()));
-    assert!(!ids_now.contains(&"bootstrap/behavior/personas/Mentor".to_string()));
+    assert!(ids_now.iter().any(|i| i == "bootstrap/behavior/personas/Critic"));
+    assert!(!ids_now.iter().any(|i| i == "bootstrap/behavior/personas/Mentor"));
 }
 
 /// The order is the order written, not alphabetical and not by predicate.
